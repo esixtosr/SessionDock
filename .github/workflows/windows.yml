@@ -38,6 +38,9 @@ jobs:
         shell: powershell
         timeout-minutes: 4
         run: ./scripts/Test-LargeLibrary.ps1
+      - name: Validate the unsigned MSIX layout with the Windows SDK
+        shell: powershell
+        run: ./scripts/Test-Msix.ps1
       - name: Prepare download, source, and checksums
         id: package
         shell: powershell

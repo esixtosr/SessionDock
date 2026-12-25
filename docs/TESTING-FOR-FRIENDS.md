@@ -14,7 +14,7 @@ Use a Windows 11 x64 PC. For a real connection, you also need a computer you hav
 
 - **Find a PC.** Press Ctrl+F, search for its friendly name and press Down. F2 should open the editor. Choose Cancel and check that nothing changed.
 - **Try another sign-in.** On a disconnected PC, select **Use different credentials**. Cancel the prompt and check that you can still use the original saved account. You don't need to deliberately enter a wrong password.
-- **Check the clipboard.** With **Bidirectional** enabled under **Devices & Audio**, copy a harmless sentence between local and remote Notepad in both directions. A remote policy may restrict copying.
+- **Check the clipboard.** With **Both directions** enabled under **Devices & Audio**, copy a harmless sentence between local and remote Notepad in both directions. A remote policy may restrict copying.
 - **Try a preview.** Show only harmless content. Enable **Settings → Personalization → Save last-session previews**. Connect normally in a window, use the desktop for a few seconds and disconnect. Check the saved image after restart. **Clear previews** removes all saved images and switches capture off.
 - **Try an update.** If you have an older installation, back up your library first and follow the [update instructions](USER-GUIDE.md#install-or-update). Check your version in **Settings → About** and confirm your PCs and settings are still there.
 

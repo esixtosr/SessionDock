@@ -292,17 +292,6 @@ internal sealed class SettingsWindow : Window
         File.WriteAllText(file.FileName, json);
     }
 
-    private static string ReviewSharing(RedirectionOptions sharing)
-    {
-        var features = new List<string>();
-        if (sharing.Clipboard == ClipboardMode.Bidirectional) features.Add("clipboard in both directions");
-        if (sharing.Sound != SoundMode.Off) features.Add(sharing.Sound == SoundMode.Local ? "local audio" : "remote audio");
-        if (sharing.Printers) features.Add("printers");
-        if (sharing.Microphone) features.Add("microphone");
-        if (sharing.SmartCards) features.Add("smart cards");
-        return features.Count == 0 ? "no sharing" : string.Join(", ", features);
-    }
-
     private void ImportProfiles(bool restoreBackup)
     {
         if (_vm.OpenSessionCount > 0) { MessageBox.Show(this, "Close all session windows before replacing the library."); return; }
@@ -344,12 +333,12 @@ internal sealed class SettingsWindow : Window
         var rows = preview.Connections.Select(c =>
         {
             var route = c.GatewayId is { } id ? "via " + gateways[id] : "direct";
-            return $"{c.DisplayName} — {c.Endpoint} ({route})\n{c.CertificatePolicy} certificate policy · {ReviewSharing(c.Redirection)}";
+            return $"{c.DisplayName} — {c.Endpoint} ({route})\n{c.CertificatePolicy} certificate policy · {Ui.ReviewSharing(c.Redirection)}";
         }).ToArray();
         var list = new ListBox { Height = 164, ItemsSource = rows };
         AutomationProperties.SetName(list, "PCs, destinations and requested sharing");
         panel.Children.Add(list);
-        Ui.Note(panel, "Sharing defaults for new PCs — " + ReviewSharing(preview.Settings.DefaultRedirection) + ".");
+        Ui.Note(panel, "Sharing defaults for new PCs — " + Ui.ReviewSharing(preview.Settings.DefaultRedirection) + ".");
         Ui.Note(panel, "Leave sharing off unless you trust these PCs. Folder and camera sharing, mouse swapping and remote DPI remain unavailable.");
         var devices = Ui.Check("Allow the listed sharing requests, including defaults for new PCs", false, panel);
         root.Children.Add(Ui.Scroll(panel));

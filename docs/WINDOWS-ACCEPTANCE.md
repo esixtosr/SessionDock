@@ -1,6 +1,6 @@
 # Windows acceptance handoff
 
-**None of these Windows results has been claimed as passed by the author.** The user will run them and provide feedback. Source/compiler/portable-test evidence is in VERIFICATION.md. Use your own authorized hosts, never addresses visible in reference screenshots.
+Record results for the exact build you tested. See [verification](VERIFICATION.md) for Windows automation and earlier tester reports. Use your own authorized hosts, never addresses visible in reference screenshots.
 
 ## First ten checks
 
@@ -19,7 +19,7 @@
 
 From source, use `Build-and-Test.cmd` or `scripts/Build-Windows.ps1`. Windows tooling generates wrappers from the installed Microsoft DLL and checks the adapter's ABI. No unexplained interop assemblies are downloaded. Run `scripts/Test-Engine.ps1` on an interactive Windows desktop: it activates two controls and exercises a temporary app-owned Credential Manager entry, without connecting to a host. Temporary probe credentials are deleted; no password is printed.
 
-Run `scripts/Test-UI.ps1` after publishing to exercise Add/Cancel, Save/restart persistence and the nine settings categories through Windows UI Automation. It uses an isolated temporary library, does not touch the normal library, uses `.invalid` hostnames and never presses Connect. Retained test metadata can be deleted afterward. These no-network probes passed on the recorded hosted Windows runner; see [verification](VERIFICATION.md). Repeat the relevant checks on the target Windows 11 machine.
+Run `scripts/Test-UI.ps1` after publishing to exercise Add/Cancel, Save/restart persistence and all ten settings pages through Windows UI Automation. It uses an isolated temporary library, does not touch the normal library, uses `.invalid` hostnames and cancels at the sign-in prompt before any network connection. Retained test metadata can be deleted afterward. These no-network probes passed on the recorded hosted Windows runner; see [verification](VERIFICATION.md). Repeat the relevant checks on the target Windows 11 machine.
 
 Inspect `artifacts/verification/engine-capabilities.json`, `ui-smoke.json`, `artifacts/interop/interop-manifest.json` after generation and `artifacts/TestResults/*.trx`. A no-network probe is not a successful RDP logon test.
 
@@ -33,9 +33,10 @@ Inspect `artifacts/verification/engine-capabilities.json`, `ui-smoke.json`, `art
 | Gateways | Separate gateway credentials, no gateway, required gateway, documented direct-first bypass, unavailable gateway | Observed path/auth; destination and gateway credentials not mixed |
 | Display | Preset/custom/automatic, dynamic resize and host rejection, full screen escape, monitor change, 100/150/200% DPI | Remote resolution measured separately from image scaling; session retained on resize rejection |
 | Devices/audio | Clipboard disabled; bidirectional copy in each direction; printer/smart-card/mic; sound local/remote/off | Actual remote effects and host-policy restrictions recorded |
-| Sharing gaps | Selected folder/read-only, cameras, directional clipboard, mouse swap, multi-monitor | Current preview must identify unavailable; do not mark parity passed |
+| Sharing gaps | Selected folder/read-only, cameras, directional clipboard, mouse swap | Current preview must identify unavailable; do not mark parity passed |
 | Future read-only proof | Read plus attempted create/modify/rename/delete; sibling and parent listing | All writes fail, reads pass, no broader directory exposed before enabling feature |
-| Future capture proof | Obscure/minimize session, put private local windows above it, disable/delete cache | Only app-owned remote pixels; fallback when impossible; no capture when disabled |
+| All monitors | One display, two displays, full-screen exit and changed monitor layout | Single display explains requirements. Confirm actual remote layout and return to local control with two displays. No preview capture. |
+| Preview privacy | Obscure/minimize session, put private local windows above it, disable/delete cache | Only app-owned remote pixels; fallback when impossible; no capture when disabled |
 | Persistence | Delete referenced credentials/gateway/group; preset deletion; export/import; backup recovery; upgrade schema | No lost PCs, missing-secret prompt, explicit direct-mode change, transactional recovery |
 | Import security | Unknown key, password blob, alternate shell, RemoteApp command, invalid ranges, changed-host JSON with old credential ID | Rejection/reporting, no executable actions, no auto-connect, no old vault-secret reuse |
 | Accessibility | Tab/Shift+Tab/Enter/Escape; Narrator labels; high contrast; text scaling; 1280×720 at display scales | All content/actions reachable; readable focus/selection; no clipped save controls |
@@ -62,7 +63,7 @@ Include only the relevant redacted report. Do not send passwords, tokens, creden
 
 ## Certificate policy acceptance: NOT VERIFIED
 
-Run trusted certificate, self-signed, hostname mismatch, changed certificate, invalid credentials, unreachable host and deliberate cancellation in both modes. Record versions/policies, strict rejection, optional native warnings, ownership/visibility, dismissal without premature Connected and no retry loops. Verify restart persistence and unchanged credentials. See [W11PC4-Public procedure](CERTIFICATE-AUTHENTICATION.md#test-w11pc4-public).
+Run trusted certificate, self-signed, hostname mismatch, changed certificate, invalid credentials, unreachable host and deliberate cancellation in both modes. Record versions/policies, strict rejection, optional native warnings, ownership/visibility, dismissal without premature Connected and no retry loops. Verify restart persistence and unchanged credentials. See [certificate test procedure](CERTIFICATE-AUTHENTICATION.md#test-certificate-handling).
 
 ## Last-session previews
 

@@ -14,6 +14,7 @@ public sealed class RdpImportReview
     public string RequestedGatewayHost { get; }
     public bool IsValid => Issues.All(x => !x.IsError);
     public bool HasRequestedRedirection { get; }
+    public RedirectionOptions RequestedRedirection => requestedRedirection.DeepClone();
     private readonly RedirectionOptions requestedRedirection;
 
     internal RdpImportReview(ConnectionProfile draft, RedirectionOptions redirection, IEnumerable<ImportIssue> issues, string username, string domain, string gateway)
@@ -50,14 +51,27 @@ public static class RdpFileCodec
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var username = ""; var domain = ""; var gateway = "";
         int? explicitPort = null;
+        bool addressIncludesPort = false;
         if (text.Length > 1_048_576) return new(draft, requested, [new("file", "RDP files larger than 1 MiB are not supported.", true)], "", "", "");
-        foreach (var raw in text.TrimStart('\uFEFF').Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        using var reader = new StringReader(text.TrimStart('\uFEFF'));
+        int count = 0;
+        while (reader.ReadLine() is { } raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) continue;
+            if (++count > 512)
+            {
+                issues.Add(new("file", "Too many properties. Limit the file to 512 non-empty lines.", true));
+                break;
+            }
             var first = raw.IndexOf(':');
             var second = first >= 0 ? raw.IndexOf(':', first + 1) : -1;
             if (first < 1 || second != first + 2) { issues.Add(new("line", "Malformed setting: expected property:type:value.", true)); continue; }
             var key = raw[..first].Trim().ToLowerInvariant();
+            if (key.Length is 0 or > 128 || key.Any(char.IsControl))
+            {
+                issues.Add(new("line", "Use a property name of 1 to 128 printable characters.", true));
+                continue;
+            }
             var kind = raw[first + 1];
             var value = raw[(second + 1)..];
             if (!seen.Add(key)) { issues.Add(new(key, "Duplicate properties must be resolved before importing.", true)); continue; }
@@ -69,6 +83,10 @@ public static class RdpFileCodec
                         RequireType(kind, 's');
                         if (!EndpointParser.TryParse(value, out var endpoint, out var error)) throw new FormatException(error);
                         draft.Host = endpoint!.Host; draft.Port = endpoint.Port;
+                        addressIncludesPort = value.LastIndexOf(':') > value.LastIndexOf(']');
+                        break;
+                    case "enablecredsspsupport":
+                        if (!Boolean(kind, value)) issues.Add(new(key, "Windows authentication stays enabled. The request to disable it was ignored."));
                         break;
                     case "authentication level":
                         draft.CertificatePolicy = Integer(kind, value, 1, 2) == 1 ? RdpCertificatePolicy.Strict : RdpCertificatePolicy.Interactive;
@@ -97,7 +115,8 @@ public static class RdpFileCodec
                     case "audiomode": requested.Sound = (SoundMode)Integer(kind, value, 0, 2); break;
                     case "gatewayhostname":
                         RequireType(kind, 's');
-                        if (value.Length > 0 && !EndpointParser.TryParse(value, out _, out _)) throw new FormatException("The RD Gateway address is invalid.");
+                        if (value.Length > 0 && (value.Contains(':') || !EndpointParser.TryParse(value, out _, out _)))
+                            throw new FormatException("Use a gateway DNS name or IPv4 address without a port.");
                         gateway = value.Trim();
                         if (gateway.Length > 0) issues.Add(new(key, "Select an approved gateway profile before saving; imported gateway credentials are never used."));
                         break;
@@ -105,12 +124,19 @@ public static class RdpFileCodec
                     case "gatewaycredentialssource":
                     case "gatewayprofileusagemethod":
                         issues.Add(new(key, "Gateway options require review in a saved gateway profile and were not applied.")); break;
-                    case "drivestoredirect":
+                    case "redirectcomports":
+                    case "redirectlocation":
+                    case "redirectwebauthn":
                     case "redirectdrives":
+                        if (Boolean(kind, value)) issues.Add(new(key, "This sharing request is unavailable and was ignored."));
+                        break;
+                    case "drivestoredirect":
                     case "camerastoredirect":
                     case "devicestoredirect":
                     case "usbdevicestoredirect":
-                        issues.Add(new(key, "This device-selection property is unavailable and was not applied. Folder selection is never expanded into whole-drive access.")); break;
+                        RequireType(kind, 's');
+                        if (value.Length != 0) issues.Add(new(key, "This device selection is unavailable and was ignored. Drives will stay private."));
+                        break;
                     case "alternate shell":
                     case "shell working directory":
                         issues.Add(new(key, "Program execution is blocked in the saved-PC release.")); break;
@@ -127,7 +153,7 @@ public static class RdpFileCodec
         }
         if (explicitPort is { } port)
         {
-            if (draft.Port != 3389 && draft.Port != port) issues.Add(new("server port", "Server port conflicts with the full address.", true));
+            if (addressIncludesPort && draft.Port != port) issues.Add(new("server port", "Server port conflicts with the full address.", true));
             else draft.Port = port;
         }
         if (!seen.Contains("full address")) issues.Add(new("full address", "The file must include a full address.", true));
@@ -154,7 +180,7 @@ public static class RdpFileCodec
         I("authentication level", profile.CertificatePolicy == RdpCertificatePolicy.Strict ? 1 : 2);
         B("enablecredsspsupport", true);
         if (!profile.Display.AutomaticResolution) { I("desktopwidth", profile.Display.Width); I("desktopheight", profile.Display.Height); }
-        I("screen mode id", profile.Display.StartFullScreen ? 2 : 1);
+        I("screen mode id", profile.Display.StartFullScreen || profile.Display.UseAllMonitors ? 2 : 1);
         I("session bpp", profile.Display.ColorDepth);
         B("use multimon", profile.Display.UseAllMonitors);
         B("smart sizing", profile.Display.FitToWindow);

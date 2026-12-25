@@ -60,7 +60,7 @@ In **Settings → Keyboard → Quick Launcher shortcut**, select a preset to bri
 
 **Save last-session previews** is off by default. When enabled, a small image of the remote desktop may be saved when the session ends. It can contain private content. Check the timestamp and **Connection details** for capture status. A minimized or blank desktop can leave the previous preview in place. SessionDock skips capture when using all monitors or **Use different credentials**.
 
-Windows encrypts saved images for your account. Turning the setting off stops capture and hides existing images. **Clear previews** also erases the images and turns capture off.
+Windows encrypts saved images for your account. Changing a destination or account clears affected images before saving. If saving fails, the preview may already have been removed. Turning the setting off stops capture and hides existing images. **Clear previews** also erases the images and turns capture off.
 
 ## Back up, import and remove
 
@@ -68,7 +68,8 @@ Windows encrypts saved images for your account. Turning the setting off stops ca
 
 - **Add → Import RDP file** opens a review before saving. Review requested devices. Importing does not connect automatically or run commands from a file.
 - **Export application profiles** writes a JSON file. **Import application profiles** replaces the library and settings after creating a backup. Close all session windows first. Review redirection choices. Import clears previews and requires passwords to be entered again.
-- To restore a trusted database backup, exit the app and tray. Move `%LOCALAPPDATA%\SessionDock\library.db` and any `library.db-wal` and `library.db-shm` files together to a separate recovery folder. Copy the backup into the original folder as `library.db`, then reopen SessionDock. Do not mix old sidecar files with the restored database.
+- Choose **Settings → General → Restore backup** to review a trusted SessionDock database backup. Select a standalone backup made by the app, up to 32 MiB with up to 8 MiB of profile data. The current database format is required. Close all sessions. Compare the listed PCs, gateway routes and sharing requests. Leave sharing unchecked unless you want the listed features.
+- **Back up and replace library** saves your current database in `%LOCALAPPDATA%\SessionDock\backups`, then replaces the library. If you cancel before confirming, your current library stays unchanged. After a restore, re-enter saved passwords. Old vault entries are left alone. Tray mode, previews, shortcut registration and startup version checks reset to off.
 - To uninstall, exit SessionDock and use **Windows Settings → Apps → Installed apps → SessionDock Preview → Uninstall**. The library, backups, previews and saved passwords remain for reinstall. If you want to clear previews or remove saved credentials, do so in SessionDock before uninstalling.
 
 [Try the quick checks](TESTING-FOR-FRIENDS.md) · [See testing results and limits](VERIFICATION.md)

@@ -58,6 +58,17 @@ internal static class Ui
         return combo;
     }
 
+    public static string ReviewSharing(RedirectionOptions sharing)
+    {
+        var features = new List<string>();
+        if (sharing.Clipboard == ClipboardMode.Bidirectional) features.Add("clipboard in both directions");
+        if (sharing.Sound != SoundMode.Off) features.Add(sharing.Sound == SoundMode.Local ? "local audio" : "remote audio");
+        if (sharing.Printers) features.Add("printers");
+        if (sharing.Microphone) features.Add("microphone");
+        if (sharing.SmartCards) features.Add("smart cards");
+        return features.Count == 0 ? "no sharing" : string.Join(", ", features);
+    }
+
     public static void Note(Panel panel, string text) => panel.Children.Add(Text(text, 13, "MutedBrush"));
     public static (StackPanel Left, StackPanel Right) Pair(Panel parent)
     {

@@ -29,6 +29,30 @@ public sealed class RdpImportTests
         var review = RdpFileCodec.Review("full address:s:pc.example.invalid\n" + setting);
         Assert.False(review.IsValid); Assert.Throws<FormatException>(() => review.Accept());
     }
+    [Theory]
+    [InlineData("full address:s:pc.invalid:3389\nserver port:i:3390")]
+    [InlineData("full address:s:[2001:db8::20]:3389\nserver port:i:3390")]
+    [InlineData("full address:s:pc.invalid\ngatewayhostname:s:gateway.invalid:443")]
+    public void RejectsAmbiguousRoutes(string settings) => Assert.False(RdpFileCodec.Review(settings).IsValid);
+
+    [Fact] public void LimitsTheNumberOfWarningsAndRejectsOversizedPropertyNames()
+    {
+        var review = RdpFileCodec.Review("full address:s:pc.invalid\n" + string.Concat(Enumerable.Repeat("invalid\n", 10000)));
+        Assert.False(review.IsValid);
+        Assert.InRange(review.Issues.Count, 1, 512);
+        Assert.False(RdpFileCodec.Review("full address:s:pc.invalid\n" + new string('a', 129) + ":s:ignored").IsValid);
+    }
+
+    [Fact] public void ReimportingAnOrdinaryExportDoesNotRaiseSpuriousWarnings()
+    {
+        var profile = new ConnectionProfile { Host = "pc.invalid" };
+        var review = RdpFileCodec.Review(RdpFileCodec.Export(profile));
+        Assert.Empty(review.Issues);
+        review.RequestedRedirection.Microphone = true;
+        Assert.False(review.Accept(true).Redirection.Microphone);
+        Assert.False(review.Accept().Redirection.Printers);
+    }
+
     [Fact] public void RejectsDuplicateProperties()
     { Assert.False(RdpFileCodec.Review("full address:s:pc.example.invalid\nFULL ADDRESS:s:other.example.invalid").IsValid); }
     [Fact] public void ImportedGatewayCannotSilentlyBecomeDirectAccess()

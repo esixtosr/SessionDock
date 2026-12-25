@@ -1,5 +1,17 @@
 # Changes
 
+## 0.1.0-preview.6
+
+- Search and clear the library, use keyboard shortcuts on cards, switch layouts and see addresses in a wider list. Large groups load in batches.
+- Keep the PC name, credentials, Save and Cancel within reach. Show field corrections inline. Use plain-language audio and keyboard choices.
+- Cancel an attempt or retry from the session window. Try another account once without changing the saved one. Reopen edited destinations before retrying.
+- Remove stale previews when destinations, accounts or gateways change. Skip capture for alternate accounts and all-monitor sessions.
+- Request all monitors in full screen on compatible setups. Two-display remote testing is still required.
+- Set a Quick Launcher shortcut, reopen a running library and check for new versions from About. Startup version checks are off by default.
+- Save group order in one transaction. Review and restore a local backup in Settings. Restores require new passwords and sharing approval.
+- Check files before per-user installation, preserve an earlier installation during failed updates and support reinstalling a missing executable. Bundle the x64 .NET 10.0.16 runtime.
+- Add Windows coverage for upgrade from Preview 2, rollback, the installed app, canceled sign-in, shortcuts and a synthetic 1,000-PC library. See [verification](docs/VERIFICATION.md) for results and live-session gaps.
+
 ## 0.1.0-preview.5
 
 - Replace the SD badge with an original navigation symbol.

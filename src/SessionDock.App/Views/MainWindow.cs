@@ -627,7 +627,35 @@ public sealed class MainWindow : Window
     {
         var pick = new OpenFileDialog { Filter = "Remote Desktop files (*.rdp)|*.rdp", Multiselect = false }; if (pick.ShowDialog(this) != true) return;
         if (new FileInfo(pick.FileName).Length > 2_097_152) throw new FormatException("RDP imports are limited to 2 MiB on disk.");
-        var review = RdpFileCodec.Review(File.ReadAllText(pick.FileName)); var dialog = new Window { Owner = this, Title = "Review RDP import", Width = 660, Height = 530, MinHeight = 380, WindowStartupLocation = WindowStartupLocation.CenterOwner }; var panel = Ui.Stack(); panel.Children.Add(Ui.Text(review.Draft.Endpoint, 22)); Ui.Note(panel, "Import creates a saved draft. It never connects automatically. Passwords and executable settings are excluded."); foreach (var issue in review.Issues) panel.Children.Add(Ui.Text($"{issue.Property}: {issue.Message}", 13, "MutedBrush")); var redirect = Ui.Check("Allow the supported device redirection requested by this file", false, panel, review.HasRequestedRedirection); panel.Children.Add(Ui.Button("Review PC settings", () => { if (review.IsValid) dialog.DialogResult = true; else MessageBox.Show(dialog, "Resolve invalid properties before importing."); })); panel.Children.Add(Ui.Button("Cancel", () => dialog.DialogResult = false)); dialog.Content = Ui.Scroll(panel); Ui.FitToWorkArea(dialog); if (dialog.ShowDialog() == true)
+        var review = RdpFileCodec.Review(File.ReadAllText(pick.FileName));
+        var dialog = new Window
+        {
+            Owner = this, Title = "Review RDP import", Width = 660, Height = 530, MinHeight = 380,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        var root = new DockPanel();
+        var actions = Ui.Footer(root, () => dialog.DialogResult = true, () => dialog.DialogResult = false);
+        DockPanel.SetDock(actions, Dock.Bottom);
+        var next = (Button)actions.Children[1];
+        next.IsEnabled = review.IsValid;
+        next.Content = "Review PC settings";
+        AutomationProperties.SetName(next, (string)next.Content);
+        var panel = Ui.Stack();
+        panel.Children.Add(Ui.Text(review.IsValid ? review.Draft.Endpoint : "This file needs corrections", 22));
+        Ui.Note(panel, "Review the settings before saving. Importing does not connect, run programs or save passwords.");
+        if (review.Username.Length > 0 || review.Domain.Length > 0)
+            Ui.Note(panel, "The file includes account information. You can select your own credentials on the next screen.");
+        if (review.RequestedGatewayHost.Length > 0)
+            Ui.Note(panel, "Gateway requested — " + review.RequestedGatewayHost);
+        Ui.Note(panel, "Requested sharing — " + Ui.ReviewSharing(review.RequestedRedirection) + ".");
+        var redirect = Ui.Check("Allow these sharing requests for this PC", false, panel, review.HasRequestedRedirection);
+        if (review.Issues.Count > 0) panel.Children.Add(Ui.Text("Settings to review", 18));
+        foreach (var issue in review.Issues.OrderByDescending(item => item.IsError))
+            panel.Children.Add(Ui.Text($"{issue.Property} — {issue.Message}", 13, issue.IsError ? "ErrorBrush" : "MutedBrush"));
+        root.Children.Add(Ui.Scroll(panel));
+        dialog.Content = root;
+        Ui.FitToWorkArea(dialog);
+        if (dialog.ShowDialog() == true)
         {
             Guid? gatewayId = null; GatewayProfile? stagedGateway = null;
             if (!string.IsNullOrWhiteSpace(review.RequestedGatewayHost))

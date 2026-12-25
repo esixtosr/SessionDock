@@ -1,71 +1,54 @@
-﻿# SessionDock
+# SessionDock
 
-A remote desktop connection manager for Windows, inspired by the saved-PC layout of **Windows App on Mac**.
+Save Remote Desktop connections on Windows, find a PC by name and open it in its own window. SessionDock follows the card layout of Windows App on Mac, with native Windows controls. It’s an independent project for people who already use Remote Desktop.
 
-The idea is simple: keep your remote PCs in one place, organize them into groups, and open them in separate session windows. This is a small project being built and improved through testing and feedback.
+**[Download SessionDock for Windows x64 · Preview 6](https://github.com/esixtosr/SessionDock/releases/download/v0.1.0-preview.6/SessionDock-v0.1.0-preview.6-win-x64.zip)**
 
-**This is an early preview.** It is ready for people to try and report problems, but it is not a finished replacement for Windows App. Real connections and some Windows-specific behavior still need testing. SessionDock is an independent project, not an official Microsoft app.
+[Release notes and checksums](https://github.com/esixtosr/SessionDock/releases/tag/v0.1.0-preview.6) · [Five-minute test](docs/TESTING-FOR-FRIENDS.md) · [Report a problem](https://github.com/esixtosr/SessionDock/issues/new?template=bug_report.yml)
 
-## Download and open it
+## Get started
 
-**[Open the Windows downloads](https://github.com/esixtosr/SessionDock/actions/workflows/windows.yml?query=branch%3Amain)**
+1. On **Windows 11 x64**, right-click the downloaded ZIP and choose **Extract All** into a new folder.
+2. Open **SessionDock.exe**. Leave the other files in place. The ZIP includes the runtime. To add a Start menu shortcut, exit SessionDock and run **Install.cmd**.
+3. Choose **Add → Add PC** or press **Ctrl+N**. Enter the name or address of a PC you have permission to use. Give it a friendly name and leave **Credentials** on **Ask when required**.
+4. Choose **Save**. Double-click the card to sign in. Use **Disconnect** to leave the session without requesting a sign-out.
 
-1. Open the newest successful **main** build (green check). GitHub may ask you to sign in.
-2. Under **Artifacts**, download **SessionDock-v0.1.0-preview.5-Windows-x64**. Choose the Windows download, not developer source files or verification reports.
-3. Right-click the downloaded ZIP and choose **Extract All** once.
-4. Close SessionDock completely, then run **Install.cmd** from the new folder. Or run **SessionDock.exe** there without installing. Keep its other files together.
-5. Open **Settings → About** to check the installed version. The library footer also shows it.
+The remote computer must already accept Remote Desktop connections. Connect your VPN first if you normally use one. If a certificate warning is unexpected, cancel and check with the person who manages the PC.
 
-Each update has its own numbered Windows download. The installer shows the incoming version and keeps saved PCs and credentials. Earlier published previews remain on the [releases page](https://github.com/esixtosr/SessionDock/releases); they may lack newer fixes. Updates are manual; the app does not silently download or install them.
+**This testing preview is unsigned.** If Windows blocks it, leave your security settings in place and report the message. If you already have SessionDock, [back up and update](docs/USER-GUIDE.md#install-or-update) before testing.
 
-You need a **Windows 11 x64 computer**. ARM-based Windows PCs have not been tested. The download includes the app's runtime, so you should not need to install development tools.
+![The SessionDock Devices library on Windows with one fictional Office PC, search, Favorites, and a switch to list view](docs/images/library.png)
 
-This preview is unsigned, so Windows may show an unknown-publisher warning. If it is blocked or you are unsure about a warning, report what you see; you do not need to turn off Windows security to provide useful feedback.
+## Everyday use
 
-## Add your first PC
+| I want to… | How |
+|---|---|
+| Find a saved PC | Press **Ctrl+F** and search by name, address, group or account label. Press **Down** and **Enter** to open a result. |
+| Change a connection | Select a card and press **F2**, or open its **···** menu. Changes apply the next time you open the PC. |
+| Organize several PCs | Use the star for Favorites. Add a group from **Add**, then right-click a card to move it. |
+| Use a different account once | Choose **Use different credentials** on a disconnected PC. **Retry** returns to the usual account. |
+| Check for a newer build | Open **Settings → About → Check for updates**. Automatic checks are optional and off by default. |
 
-The remote computer must already accept Remote Desktop connections, and you must have permission to use it. SessionDock does not enable Remote Desktop, create an account, or set up a VPN for you.
+[See the PC editor](docs/images/editor.png) · [See list view](docs/images/list.png) · [Full user guide](docs/USER-GUIDE.md)
 
-1. Select **Add → Add PC**.
-2. Enter the remote computer's name or IP address.
-3. Give it a friendly name, such as **Office PC**.
-4. Leave **Credentials** on **Ask when required** for the first test.
-5. Select **Save**, then double-click its card to connect.
+## What stays on this PC
 
-Use the account you normally use to sign in to that remote PC. If your organization requires a VPN or RD Gateway, you still need that connection setup. Closing a session disconnects it; the app does not sign you out of the remote computer.
+SessionDock stores your library under your Windows account. Saved passwords go into Windows Credential Manager. Backups and exports contain PC and account names, so keep them private. Restoring a backup or importing profiles requires re-entering passwords.
 
-## What is included
+Last-session images are optional. Enable them in **Settings → Personalization** only if you want remote screen contents saved. Windows encrypts images for your account. **Clear previews** deletes them and stops capture.
 
-- Saved PCs, groups, favorites, search, and grid/list views.
-- Separate session windows and a built-in Remote Desktop connection engine.
-- Named credential profiles, with password storage through Windows Credential Manager.
-- Display, clipboard, audio, and device settings where the engine supports them.
-- Settings that stay saved, plus profile import/export and database backups.
-- An optional system-tray launcher.
-- Optional encrypted last-session previews, per-PC certificate authentication, and an About screen with version/build details.
+## What still needs testing
 
-Automated checks on a Windows test machine passed for the build, saved profiles, settings, password storage and handoff, and installation/uninstall. Real remote connections and Windows 11 compatibility still need testing. [Testing results and limitations](docs/VERIFICATION.md) explain exactly what has been checked.
+The Windows checks exercise the app, storage, installer and Microsoft’s Remote Desktop control using test data. They stop before any real sign-in. Feedback on everyday Windows 11 use, sleep and reconnect, gateways, device sharing, screen scaling and the all-monitors preview is especially useful.
 
-## What is still unfinished
+**Unavailable** features include selected-folder and read-only sharing, one-way clipboard, cameras, remote DPI optimization and session-only mouse swapping. Workspaces and published apps are deferred. See the [capability list](docs/CAPABILITIES.md) and [verification report](docs/VERIFICATION.md).
 
-Cloud workspaces, Windows 365, Azure Virtual Desktop, and published applications are planned for later. The focus right now is **saved PC connections**.
+## Send feedback
 
-Selected-folder sharing and read-only folders, one-way clipboard, cameras, multiple monitors, remote DPI optimization, session-only mouse swapping, and saved desktop thumbnails are not available yet. Unsupported options are labeled in the app. The preview includes the Windows-generated RDP wrapper, but full-screen behavior still needs testing; use the resizable window if it is unavailable.
+Open **Settings → About → Copy version details**. Tell us what you tried, what happened and what you expected. [Send feedback](https://github.com/esixtosr/SessionDock/issues/new?template=bug_report.yml) or [suggest an improvement](https://github.com/esixtosr/SessionDock/issues/new?template=feature_request.yml). Issues are public. Leave out passwords, private addresses, account details, remote screen contents and backup files.
 
-Server certificates are checked. If a connection fails with a certificate or sign-in error, report the error instead of expecting the app to bypass it.
+## For developers
 
-## Help test it
+SessionDock uses C#, .NET 10, WPF, SQLite and the Microsoft RDP control installed with Windows. The build generates the Windows interop wrapper locally. The numbered download includes the compiled Windows app.
 
-Try saving a PC, restarting the app, connecting, and disconnecting. Then try the parts you care about, such as clipboard, sound, or a second session.
-
-**[Simple testing guide](docs/TESTING-FOR-FRIENDS.md)** · **[Report a problem](https://github.com/esixtosr/SessionDock/issues/new?template=bug_report.yml)** · **[Suggest an improvement](https://github.com/esixtosr/SessionDock/issues/new?template=feature_request.yml)**
-
-Tell us what you clicked, what you expected, and what happened. Screenshots help when they do not contain private information. Please leave out passwords, account details, and private server addresses. Feedback about confusing wording or an awkward layout is useful too.
-
-## More information
-
-- [User guide](docs/USER-GUIDE.md) — settings, credentials, backups, and uninstalling.
-- [Roadmap](docs/BACKLOG.md) — the work still ahead.
-- [Build from source](docs/BUILDING.md) — for anyone who wants to develop the app.
-- [Detailed Windows tests](docs/WINDOWS-ACCEPTANCE.md) · [Feature status](docs/CAPABILITIES.md).
-- [Third-party notices](THIRD-PARTY-NOTICES.md).
+[Build instructions](docs/BUILDING.md) · [Windows workflow](https://github.com/esixtosr/SessionDock/actions/workflows/windows.yml) · [Engine](docs/ENGINE.md) · [Backlog](docs/BACKLOG.md) · [19 reference views](docs/SCREENSHOT-MATRIX.md) · [Acceptance tests](docs/WINDOWS-ACCEPTANCE.md) · [Changes](CHANGELOG.md) · [Third-party notices](THIRD-PARTY-NOTICES.md)

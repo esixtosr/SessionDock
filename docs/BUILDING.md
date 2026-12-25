@@ -63,12 +63,16 @@ Packaging checks the DLL version and source commit against Git and the project v
 
 The [Windows workflow](../.github/workflows/windows.yml) runs on a disposable GitHub-hosted Windows runner. It extracts the packaged ZIP, downloads the published Preview 2 fixture and checks its pinned SHA-256 before using it. The installer smoke test exercises real per-user installation paths. It refuses personal devices, self-hosted runners and existing installations or library directories. Leave those checks in place.
 
-The test covers a fresh install, refusal to replace a running app, a damaged download, rollback after a locked shortcut, and upgrade from Preview 2. It checks file hashes, stale-file exclusion, the Start shortcut, Installed Apps metadata, the installed UI, uninstall and retention of a fixture and a newly created Preview 2 database. Real account data, stored passwords and remote sessions require separate acceptance tests.
+Run `.\scripts\Test-LargeLibrary.ps1` after the Release build and publish to exercise grid, list, search and clear with 1,000 fictional PCs in temporary storage. It does not sign in or start any sessions.
+
+The installer test covers a fresh install, repair of a missing executable, refusal to replace a running app, a damaged download, rollback after a locked shortcut, and upgrade from Preview 2. It checks file hashes, stale-file exclusion, the Start shortcut, Installed Apps metadata, the installed UI, uninstall and retention of a fixture and a newly created Preview 2 database. Real account data, stored passwords and remote sessions require separate acceptance tests.
 
 Read `install-smoke.json` and `installed-ui-smoke.json` in the **Windows-verification** artifact. Confirm the reported upgrade version and each result. Missing reports or skipped tests are open checks. Review paths and screenshots before sharing.
 
 The workflow also prepares **SessionDock-release-files** and a numbered Windows artifact. Publishing to [GitHub Releases](https://github.com/esixtosr/SessionDock/releases) is a separate step. For a public preview, match the release tag, workflow commit and build metadata, download the public ZIP, compare its checksum with `SHA256SUMS.txt` and inspect the extracted app. See the [verification report](VERIFICATION.md) for recorded results.
 
 ## Optional MSIX work
+
+On a fresh publish folder, run `.\scripts\Test-Msix.ps1` for an unsigned Windows SDK pack/unpack check. Review `msix-layout.json` in the verification artifact. No certificate is installed and the test package is discarded.
 
 The [packaging project](../SessionDock.Package/README.md) requires Visual Studio's Windows Application Packaging Project support and Windows SDK 10.0.26100.0. Run `.\scripts\Package-Msix.ps1` for the unsigned packaging path. A production MSIX still requires separate signing, installation, activation, credential, upgrade and removal checks. Keep signing material outside the repository.

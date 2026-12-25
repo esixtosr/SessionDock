@@ -1,22 +1,22 @@
 # Reference screenshot inventory
 
-The full text specification was read. None of the 19 image files was present in the project, its empty `sources` directory, or the supplied specification's folder at initial inspection. The following inventory is therefore **text-derived, not a completed visual inspection**. Supply the images to perform P01. No screenshot host, credential, command, image or wallpaper is seeded into the product.
+The 19 source images were unavailable for side-by-side inspection. This inventory maps the supplied text descriptions to the Preview 6 implementation. Compare each reference with a Windows capture before closing [P01](BACKLOG.md). No reference credentials, addresses, commands or wallpapers are included.
 
 | Reference | Spec-established layout/features | Implementation / remaining review |
 |---|---|---|
-| 1 | Sidebar, toolbar, grouped cards, previews, star and ellipsis | Native library with fallback preview, actions and status; compare proportions when image available |
-| 2 | Alternate connection library view | Grid/list, search, sorting and group state; image comparison pending |
+| 1 | Sidebar, toolbar, grouped cards, previews, star and ellipsis | Native cards with PC Connection badge, encrypted optional preview or illustration, favorite, actions and status |
+| 2 | Alternate connection library view | Grid/list, Ctrl+F search, sort direction, group state and keyboard selection |
 | 3 | PC editor General with PC/credentials above tabs | Four-tab editor, General fields; session mouse swapping unavailable |
-| 4 | Display settings | Resolution/scaling/resize/full-screen controls where mapped; monitor/DPI capability gaps visible |
+| 4 | Display settings | Automatic and fixed resolution, scaling, resize and full screen. All-monitor preview needs physical testing. Remote DPI unavailable. |
 | 5 | Devices & Audio | Clipboard off/bidirectional, sound, printer/smart-card/mic requests; camera unavailable |
 | 6 | Folders table and switch | Layout preserved with disabled explanation; exact folder/read-only enforcement open |
 | 7 | General and reusable credential selector | Ask when required / saved profiles / add; gateway bypass conditional |
 | 8 | Settings General | Local diagnostics policy; unsupported proxy/UDP controls explained |
 | 9 | General continuation | Cloud/media options deferred; no fake Teams/Shortpath implementation |
-| 10 | Personalization | View preferences and tray; screenshots unavailable, cached-preview deletion action; cloud categories deferred |
+| 10 | Personalization | Grid, card size, tray, opt-in encrypted previews and Clear previews. Cloud categories deferred. |
 | 11 | Full Screen Mode | Always-visible toolbar and keyboard return; system/auto-hide parity pending |
-| 12 | Notifications | Local tips and actionable errors; new-version service unavailable |
-| 13 | Keyboard | Explicit Windows/Alt routing; normal Ctrl input preserved; individual interception/hotkey unavailable |
+| 12 | Notifications | Local tips, dismissible notices and optional GitHub release checks at startup |
+| 13 | Keyboard | Windows/Alt routing, normal Ctrl input and optional Quick Launcher shortcut. No individual interception switches. |
 | 14 | Resolution presets | First part of 23 documented presets; add/remove validation |
 | 15 | Resolution continuation | Remaining documented presets and restore; existing PCs retain dimensions |
 | 16 | Credential manager | Metadata + vault-backed create/edit; masked password; blank preserves existing password |
@@ -24,14 +24,16 @@ The full text specification was read. None of the 19 image files was present in 
 | 18 | Gateway manager | Labeled RD Gateway metadata/credentials; remove-to-direct confirmation; remote gateway proof pending |
 | 19 | Group manager | Saved Devices protected, custom create/rename/delete/reorder; delete preserves PCs |
 
-Settings order is General, Personalization, Full Screen Mode, Notifications, Keyboard, Resolutions, Credentials, Gateways, Groups. Back/forward navigation is a source requirement.
+See [Devices](images/library.png), [List](images/list.png) and [Add PC](images/editor.png) captured on Windows with fictional data. No personal test library was used.
 
-## Deliberate design choices rather than screenshot claims
+The nine reference settings categories retain their order. About follows Groups and shows the current build and download controls. Settings includes back and forward navigation.
 
-- Green active indicator means the control emitted successful logon; a text status accompanies it.
-- The context menu provides connect/focus, edit, duplicate, favorite, move, export and delete.
+## SessionDock design choices
+
+- A teal underline and a text label indicate an authenticated session.
+- The context menu offers connect or focus, one-time credentials when idle, edit, duplicate, favorite, move, export and delete.
 - View Options contains group/card-size preferences.
-- New PCs default to prompt credentials, no gateway, automatic display, reconnect on, clipboard bidirectional, local audio, microphone/camera/printer/smart-card/folder sharing off. Screenshot storage is off/unavailable.
+- New PCs default to prompted credentials, no gateway, automatic sizing, reconnect on, bidirectional clipboard and local audio. Microphone, camera, printer, smart card, folder sharing and preview storage start off.
 - Cloud Apps is an explanatory empty state. Native Windows titlebars, Segoe UI and original geometric fallback art replace platform-specific artwork.
 
-These are source/workflow decisions. Windows render, DPI and accessibility review remains open; no claim of pixel or full feature parity is made.
+Full reference comparison, display scaling and accessibility review remain open.

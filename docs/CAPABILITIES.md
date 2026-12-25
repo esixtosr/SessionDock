@@ -1,18 +1,19 @@
 # Capability and proof matrix
 
-Statuses mean **Supported** = demonstrated in the stated test, **Conditional** = source/API exists but Windows/client/host/policy proof required, **Unavailable** = disabled and not supplied by this build, **Deferred** = outside the saved-PC release. No row without remote-session evidence claims a remote feature has worked.
+This matrix describes the Preview 6 source. **Conditional** features depend on Windows, hardware, host policy or further testing. **Unavailable** features are disabled or absent. **Deferred** features are outside the PC release.
 
-Latest recorded Windows evidence: [run 38840477301](https://github.com/esixtosr/SessionDock/actions/runs/38840477301), commit `8a1f7c9`, dated **2026-10-16 UTC**, Windows 2025 hosted runner/build 26100 x64. The complete run passed: generated ABI checks, **101 portable tests**, two controls reporting 10.0.26100, **31 native option operations** including desktop/gateway password set and clear, temporary vault round trip/deletion, control disposal, published UI smoke (**4 checks**), fresh install/uninstall (**7 checks**), and installed UI smoke (**4 checks**). One settings screenshot was reviewed for readability. **No real RDP connection was attempted.** Windows 11 compatibility, remote behavior, upgrades, MSIX, accessibility and reference parity remain unverified. See the [release notes](https://github.com/esixtosr/SessionDock/releases/tag/v0.1.0-preview.2) for the distributed tag's workflow and asset checks. See the [verification report](VERIFICATION.md).
+Automated results and tester reports below refer to earlier builds unless a specific revision is listed. Consult [Verification](VERIFICATION.md) for test scope and the remaining Windows checks. A local control accepting a setting only shows that the request reached the client.
 
 | Feature | Status | Entry point / implementation | Observed result |
 |---|---|---|---|
 | Offline endpoint validation | Supported (portable) | EndpointParser, ProfileValidator | Automated tests on macOS and Windows CI |
 | Persistence and reference integrity | Supported (portable) | Microsoft.Data.Sqlite, transactions, migrations | Restart/backup/migration/FK tests on macOS and Windows CI |
-| Native WPF library/settings | Conditional | WPF controls, MVVM library state | Published and installed Save/Cancel/restart/settings-category checks passed; one settings capture reviewed; broader UI/DPI/accessibility untested |
-| Integrated RDP logon | Conditional | AxHost + MsTscAx Connect, OnLoginComplete | Control activation and desktop password set/clear passed; no remote logon attempted |
-| Multiple sessions | Conditional | One STA-owned control per window | Two controls activated and parent-close/repeated disposal passed; two authenticated remote sessions remain untested |
-| Protected password storage | Conditional | CredWriteW/ReadW/DeleteW/CredFree, scoped generic target | Temporary write/read/delete passed on Windows CI; credential editor and installed RDP/vault integration untested |
-| Certificate/NLA protection | Conditional | AuthenticationLevel=1 default / 2 optional, EnableCredSspSupport | Required setters accepted by the native probe; trusted-host behavior untested |
+| Native WPF library/settings | Conditional | Keyboard navigation, filtered grid and list, settings and About | Preview 6 save, cancel, restart, settings, search and list checks passed. Test selection, focus restoration and scaling. |
+| Integrated RDP logon | Conditional | AxHost and MsTscAx, successful logon event | A tester reported real Interactive logins. Verify prompted and saved login on the installed build. |
+| Multiple sessions | Conditional | Independent control per session window | A tester reported multiple sessions and normal disconnect behavior. Verify interruption and cancellation. |
+| Protected password storage | Conditional | Windows Credential Manager and per-profile references | Temporary vault read/write/delete passed. Check the installed credential editor and remote sign-in. |
+| One-time sign-in | Conditional | Use different credentials, then Retry with original settings | Canceled prompts and retry passed on hosted Windows. Check unchanged saved password and independent gateway credentials. |
+| Certificate/NLA protection | Conditional | Strict by default, optional Interactive, CredSSP enabled | Earlier probes exercised both levels. No warning appeared in the reported test. Verify actual rejection and cancellation. |
 | Automatic reconnect | Conditional | EnableAutoReconnect, OnAutoReconnecting | Mapping/state tests and preconnection setters passed; remote interruption and cancellation untested |
 | Admin session | Conditional | ConnectToAdministerServer | Native setter accepted; no privilege escalation implied; remote effect untested |
 | Fixed resolution / image scaling | Conditional | DesktopWidth/Height, SmartSizing | Mapping tests and native setters passed; remote effect untested |
@@ -28,15 +29,18 @@ Latest recorded Windows evidence: [run 38840477301](https://github.com/esixtosr/
 | Cameras | Unavailable | Disabled capability | No camera device exposed intentionally |
 | Selected folders / read-only | Unavailable | No folder backend; drive redirection forced off | No broader drive access substituted |
 | Session mouse swap | Unavailable | No global SwapMouseButton call | Session-local mechanism still needed |
-| Multi-monitor / remote DPI | Unavailable | Requires non-scriptable interface + Windows/host proof | Disabled; ordinary local DPI layout still needs QA |
-| Thumbnails | Conditional, opt-in | App-window compositor capture cropped to RDP child, native redraw fallback; bounded images, encrypted per-user cache, timestamped cards and fallback art | Compositor crop/overlap/minimize and storage probes passed locally; real RDP fix needs user verification |
+| Multiple monitors | Conditional, preview | Native UseMultimon request and full screen, two displays required | Preview 6 native setting accepted on and off. Verify layout, keyboard return and failure handling on real monitors. |
+| Remote DPI | Unavailable | No remote scale-factor negotiation | Test local Windows scaling separately. |
+| Last-session images | Conditional, opt-in | Cropped app-window capture, protected local cache and visible-card loading | A tester confirmed two PCs, restart and clear. Test lock and minimize. Capture skips all-monitor and alternate-credential sessions. |
 | Tray launcher | Conditional | Native NotifyIcon | Source compiled; tray/exit test needed |
-| Global launcher hotkey / startup | Unavailable | Not registered | No decorative enabled controls |
+| Quick Launcher shortcut | Conditional, opt-in | Windows RegisterHotKey with conflict checks | Verify conflicts, restore from tray, changing and removing shortcuts. |
+| Start with Windows | Unavailable | Manual launch only | No startup registration. |
 | Theme, high contrast and accessibility | Conditional | Native system resources, semantic labels | Limited UIA and settings readability checks passed; accessibility, high contrast and DPI acceptance outstanding |
 | HTTP proxy / UDP override / interpolation | Unavailable | Uses installed control behavior; no override claimed | Disabled controls explain limitation |
-| Notifications | Conditional | Local failures and optional tips | No outbound service; Windows UI proof pending |
+| Notifications | Conditional | Local failures, tips and dismissible notices | Verify visibility and dismissal. |
+| Update checks | Conditional, opt-in at startup | About can check GitHub Releases manually. Updates require the user to install the ZIP. | Verify a newer Windows download and offline behavior. |
 | RDP/app-profile import/export | Supported (portable) | Strict typed allowlists, review, remapped secret references | Automated logic/security tests passed on macOS and Windows CI |
-| Fresh per-user installer / uninstall | Supported (hosted Windows) | Per-user copy/shortcut/uninstall | 7 checks and 4 installed UI checks passed on build 26100; Windows 11, upgrades and real-data/vault preservation unverified |
+| Per-user installation and upgrade | Conditional | File verification, staging, shortcut and registration rollback | Earlier fresh install and uninstall passed. Check Preview 2 upgrade, failed setup and user-data preservation separately. |
 | MSIX | Conditional | WAP project | No package build, signing or installed behavior verified |
 | AVD/Windows 365/workspaces/RemoteApps/Teams | Deferred | Apps explanation only | No cloud resources or auth integration |
 
