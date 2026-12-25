@@ -35,7 +35,7 @@ public partial class App : System.Windows.Application
             _wait = ThreadPool.RegisterWaitForSingleObject(_activation, (_, _) =>
                 Dispatcher.InvokeAsync(window.ShowLibrary), null, Timeout.Infinite, false);
             Shortcut = new LauncherShortcut(window);
-            if (!Shortcut.TryChange(_library.Snapshot.Settings.QuickLauncherHotkey))
+            if (!Shortcut.TryChange(_library.Snapshot.Settings.QuickLauncherHotkey ?? ""))
             {
                 _library.Notifications.Insert(0, "Windows couldn’t register the Quick Launcher shortcut. Choose another in Settings → Keyboard.");
                 _library.NotificationsChanged();

@@ -2,9 +2,11 @@
 
 ## Preview 6
 
+The [Windows build at `73caf70`](https://github.com/esixtosr/SessionDock/actions/runs/51866801292) passed **150 logic and storage tests** including five more RDP import cases. Windows SDK 10.0.26100.0 packed and unpacked an unsigned MSIX layout of 495 files. A separate check of that build's Windows ZIP verified 516 manifest hashes, the x64 executable, bundled .NET 10.0.16 runtimes and the source commit. Signing and MSIX deployment remain untested.
+
 [Windows validation of Preview 6 commit `366f85a`](https://github.com/esixtosr/SessionDock/actions/runs/51866365215) passed on a hosted Windows x64 runner, build 26100. It recorded **145 logic and storage tests**, **16 UI checks each** on the published and installed copies, **12 installation checks**, **7 large-library checks** and **34 native option operations**. Both RDP controls activated. The temporary vault item round trip and removal, synthetic capture and Windows compositor checks passed. The installer ran the real Preview 2 download with a disposable library. The UI test canceled the credential prompts before connecting. No live login was attempted.
 
-[Library](images/library.png), [list](images/list.png) and [PC editor](images/editor.png) images were captured from that build using fictional entries. Later changes added RDP import validation and Windows SDK package checks. See the [numbered download](https://github.com/esixtosr/SessionDock/releases/tag/v0.1.0-preview.6) for its exact results and final test run.
+[Library](images/library.png), [list](images/list.png) and [PC editor](images/editor.png) images were captured from that build using fictional entries. Later changes added RDP import validation, Windows SDK packaging checks and a WPF control replacement test. See the [numbered download](https://github.com/esixtosr/SessionDock/releases/tag/v0.1.0-preview.6) for its exact results and final test run.
 
 The checks below describe what the [Windows workflow](https://github.com/esixtosr/SessionDock/actions/workflows/windows.yml) is set up to test. For a download, use the run for its exact tag and the checksums on its [release page](https://github.com/esixtosr/SessionDock/releases). An earlier build's results apply only to that build.
 
@@ -13,7 +15,7 @@ The checks below describe what the [Windows workflow](https://github.com/esixtos
 | Build and package | Locked dependencies, Windows-generated RDP wrapper, Release build, self-contained x64 app and source archive matching the same version and commit |
 | Logic and storage | Endpoint validation, SQLite restart and backup, safe import and export, credential references, reconnect decisions, changed destinations, display options and update selection |
 | MSIX layout | Pack and unpack the app with the Windows SDK. Check file hashes and executable path. This does not sign or install the MSIX. |
-| Native Windows controls | Two independent controls, event signatures, option requests including multi-monitor mode, password handoff, temporary app-owned Credential Manager entry and cleanup |
+| Native Windows controls | Repeated WPF control replacement, two independent WinForms controls, event signatures, option requests including multi-monitor mode, password handoff, temporary app-owned Credential Manager entry and cleanup |
 | App and installed copy | Cancel and save PC drafts, restart, search and clear, grid/list consistency, settings navigation, appearance, version and preview controls |
 | Large library | Use 1,000 synthetic PCs. Confirm list count, switch views, filter to one result and clear search. |
 | Sign-in recovery | Cancel the initial prompt, choose different credentials and cancel again, then retry the original prompt. No password is entered and no remote PC is contacted. |

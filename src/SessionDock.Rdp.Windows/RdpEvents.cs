@@ -38,10 +38,10 @@ public sealed class RdpEventSink(RdpSessionControl owner) : IRdpControlEvents
     public void OnConnected() => owner.HandleAuthenticating();
     public void OnLoginComplete() => owner.HandleLoginComplete();
     public void OnDisconnected(int reason) => owner.HandleDisconnected(reason);
-    public void OnEnterFullScreenMode() => owner.HandleFullScreen(true);
-    public void OnLeaveFullScreenMode() => owner.HandleFullScreen(false);
-    public void OnRequestGoFullScreen() => owner.HandleFullScreen(true);
-    public void OnRequestLeaveFullScreen() => owner.HandleFullScreen(false);
+    public void OnEnterFullScreenMode() => owner.HandleFullScreen(true, applied: true);
+    public void OnLeaveFullScreenMode() => owner.HandleFullScreen(false, applied: true);
+    public void OnRequestGoFullScreen() => owner.HandleFullScreen(true, applied: false);
+    public void OnRequestLeaveFullScreen() => owner.HandleFullScreen(false, applied: false);
     public void OnFatalError(int code) => owner.HandleFatalError(code);
     public void OnWarning(int code) => owner.HandleWarning(code);
     public void OnRemoteDesktopSizeChange(int width, int height) { }

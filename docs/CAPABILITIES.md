@@ -33,15 +33,15 @@ Automated results and tester reports below refer to earlier builds unless a spec
 | Remote DPI | Unavailable | No remote scale-factor negotiation | Test local Windows scaling separately. |
 | Last-session images | Conditional, opt-in | Cropped app-window capture, protected local cache and visible-card loading | A tester confirmed two PCs, restart and clear. Test lock and minimize. Capture skips all-monitor and alternate-credential sessions. |
 | Tray launcher | Conditional | Native NotifyIcon | Source compiled; tray/exit test needed |
-| Quick Launcher shortcut | Conditional, opt-in | Windows RegisterHotKey with conflict checks | Verify conflicts, restore from tray, changing and removing shortcuts. |
+| Quick Launcher shortcut | Conditional, opt-in | Windows RegisterHotKey with conflict checks | Preview 6 registration, competing registration and release passed. Verify activation from the tray and handling of pre-existing conflicts. |
 | Start with Windows | Unavailable | Manual launch only | No startup registration. |
 | Theme, high contrast and accessibility | Conditional | Native system resources, semantic labels | Limited UIA and settings readability checks passed; accessibility, high contrast and DPI acceptance outstanding |
 | HTTP proxy / UDP override / interpolation | Unavailable | Uses installed control behavior; no override claimed | Disabled controls explain limitation |
 | Notifications | Conditional | Local failures, tips and dismissible notices | Verify visibility and dismissal. |
 | Update checks | Conditional, opt-in at startup | About can check GitHub Releases manually. Updates require the user to install the ZIP. | Verify a newer Windows download and offline behavior. |
 | RDP/app-profile import/export | Supported (portable) | Strict typed allowlists, review, remapped secret references | Automated logic/security tests passed on macOS and Windows CI |
-| Per-user installation and upgrade | Conditional | File verification, staging, shortcut and registration rollback | Earlier fresh install and uninstall passed. Check Preview 2 upgrade, failed setup and user-data preservation separately. |
-| MSIX | Conditional | WAP project | No package build, signing or installed behavior verified |
+| Per-user installation and upgrade | Conditional | File verification, staging, shortcut and registration rollback | Preview 6 fresh install, repair, Preview 2 upgrade, rollback and removal passed on hosted Windows. Existing user data needs a Windows 11 test. |
+| MSIX | Conditional | Visual Studio project and SDK layout check | Preview 6 SDK pack and unpack passed. Signing, Visual Studio packaging and installed behavior are unverified. |
 | AVD/Windows 365/workspaces/RemoteApps/Teams | Deferred | Apps explanation only | No cloud resources or auth integration |
 
 ## Required evidence fields for each Windows check

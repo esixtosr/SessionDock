@@ -334,6 +334,25 @@ try {
     if (-not $aboutVersion) { throw 'About does not show the running app version.' }
     $report.tests += @{name='About shows the actual app version';result='Passed'}
     Save-AppScreenshot $settings 'about'
+    $script:testingSignIn = $true
+    Select-SettingsPage $settings 'Credentials'
+    $addItem = 'Add' + [char]0x2026
+    Invoke-Button $settings $addItem
+    $account = Wait-Window 'Add credentials'
+    [void](Wait-Element $account 'Cancel' $buttonType)
+    Invoke-Button $account 'Cancel'
+    $settings = Wait-Window 'SessionDock Settings'
+    [void](Wait-Element $settings 'Nothing saved yet. Choose Add to get started.' $textType)
+    $script:testingSignIn = $false
+    Select-SettingsPage $settings 'Gateways'
+    Invoke-Button $settings $addItem
+    $gateway = Wait-Window 'Add RD Gateway'
+    Set-Field $gateway 'Friendly name' 'Test gateway'
+    Set-Field $gateway 'RD Gateway server (DNS name or address)' 'gateway.invalid'
+    Invoke-Button $gateway 'Save'
+    $settings = Wait-Window 'SessionDock Settings'
+    [void](Wait-Element $settings 'RD Gateways' ([System.Windows.Automation.ControlType]::List))
+    $report.tests += @{name='Cancel an empty credential editor and save a separate offline gateway';result='Passed'}
     Select-SettingsPage $settings 'Groups'
     $groups = Wait-Element $settings 'PC groups' ([System.Windows.Automation.ControlType]::List)
     $fallback = $groups.FindFirst([System.Windows.Automation.TreeScope]::Children,
@@ -401,6 +420,19 @@ namespace SessionDock {
     $report.tests += @{name='Second launch exits and keeps the running library usable';result='Passed'}
     Invoke-Button $main 'Settings'
     $settings = Wait-Window 'SessionDock Settings'
+    Select-SettingsPage $settings 'Gateways'
+    $gateways = Wait-Element $settings 'RD Gateways' ([System.Windows.Automation.ControlType]::List)
+    $savedGateway = $gateways.FindFirst([System.Windows.Automation.TreeScope]::Children,
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem))
+    if (-not $savedGateway) { throw 'Gateway did not survive restart.' }
+    $savedGateway.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Invoke-Button $settings ('Edit' + [char]0x2026)
+    $gateway = Wait-Window 'Edit RD Gateway'
+    $hostField = Wait-Element $gateway 'RD Gateway server (DNS name or address)' ([System.Windows.Automation.ControlType]::Edit)
+    if ($hostField.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ne 'gateway.invalid') { throw 'Wrong gateway after restart.' }
+    Invoke-Button $gateway 'Cancel'
+    $settings = Wait-Window 'SessionDock Settings'
+    $report.tests += @{name='Saved gateway address survives restart and can be reviewed without connecting';result='Passed'}
     Select-SettingsPage $settings 'Keyboard'
     $routing = Find-Element $settings 'Windows and Alt shortcuts for new PCs' ([System.Windows.Automation.ControlType]::ComboBox)
     $saved = $routing.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()

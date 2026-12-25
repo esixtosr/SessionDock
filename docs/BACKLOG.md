@@ -61,7 +61,7 @@ The integrated ActiveX control remains the PC engine. This milestone stays open 
 | ID | Work | Exit evidence | Status |
 |---|---|---|---|
 | R01 | Reproducible solution, dependency locks, Windows CI | Clean Windows restore/build/tests; dependency audit; source/binary hashes | PASS for recorded Windows build; see VERIFICATION.md |
-| R02 | Portable download and per-user setup | Fresh installation, Preview 2 upgrade, failed upgrade rollback, uninstall | SOURCE. Preview 6 fresh setup, repair, Preview 2 upgrade, rollback and removal PASS on hosted Windows. Verify with real data on Windows 11. MSIX OPEN. |
+| R02 | Portable download and per-user setup | Fresh installation, Preview 2 upgrade, failed upgrade rollback, uninstall | SOURCE. Preview 6 fresh setup, repair, Preview 2 upgrade, rollback and removal PASS on hosted Windows. Verify with real data on Windows 11. SDK pack/unpack PASS. MSIX deployment OPEN. |
 | R03 | Import/export and recovery | Strict allowlist, review, no auto-connect or passwords; backup reopens | SOURCE + automated tests |
 | R04 | Setup, user guide, notices and acceptance report | User can build/install/connect/disconnect/restart and report evidence | SOURCE; user validation pending |
 | R05 | Release signing/security update baseline | Supported patched SDK/runtime, trusted signature, clean-machine acceptance | OPEN; unsigned public testing preview; production signing and clean Windows 11 acceptance remain |

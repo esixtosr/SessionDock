@@ -155,7 +155,7 @@ internal sealed class SettingsWindow : Window
         Ui.Note(panel, "Ctrl+N adds a PC. Ctrl+F moves to search. Escape clears search. In Settings, Alt+Left and Alt+Right move through your history.");
         var shortcut = ((App)Application.Current).Shortcut;
         var choices = LauncherShortcut.Options;
-        string saved = _vm.Snapshot.Settings.QuickLauncherHotkey;
+        string saved = _vm.Snapshot.Settings.QuickLauncherHotkey ?? "";
         var combo = Ui.Combo("Quick Launcher shortcut", choices, choices.Contains(saved) ? saved : choices[0], panel);
         Ui.Note(panel, "Bring the library forward from any app while SessionDock is running. Choose None to release the shortcut.");
         var warning = Ui.Text("Windows couldn’t register this shortcut. Choose another or select None.", 13, "ErrorBrush");
@@ -180,20 +180,26 @@ internal sealed class SettingsWindow : Window
         Ui.Note(panel, "Single-monitor presets. Removing a preset preserves dimensions already stored in PC profiles."); var list = new ListBox { ItemsSource = _vm.Snapshot.Resolutions, DisplayMemberPath = "Label", Height = 290 }; AutomationProperties.SetName(list, "Resolution presets");
         if (list.Items.Count == 0) Ui.Note(panel, "Nothing saved yet. Choose Add to get started.");
         else panel.Children.Add(list);
-        var row = new WrapPanel(); row.Children.Add(Ui.Button("Add…", () =>
+        var row = new WrapPanel();
+        row.Children.Add(Ui.Button("Add…", () =>
         {
             var text = Ui.Ask(this, "Add resolution", "Width × height in pixels", "1920x1080"); if (text is null) return; var parts = text.Replace('×', 'x').ToLowerInvariant().Split('x');
             if (parts.Length != 2 || !int.TryParse(parts[0].Trim(), out var width) || !int.TryParse(parts[1].Trim(), out var height)) { MessageBox.Show(this, "Use width x height, for example 1920x1080."); return; }
             var errors = ProfileValidator.ValidateResolution(width, height); if (errors.Count > 0) { MessageBox.Show(this, string.Join("\n", errors)); return; }
             if (_vm.Snapshot.Resolutions.Any(r => r.Width == width && r.Height == height)) { MessageBox.Show(this, "That resolution is already in the list."); return; }
             Ui.Safe(this, () => { var presets = _vm.Snapshot.Resolutions.ToList(); presets.Add(new ResolutionPreset { Width = width, Height = height }); _vm.Store.SaveResolutions(presets); _vm.Reload(); Navigate(_current); });
-        })); SelectionAction(list, row, "Remove", () => { if (list.SelectedItem is ResolutionPreset preset) Ui.Safe(this, () => { _vm.Store.SaveResolutions(_vm.Snapshot.Resolutions.Where(r => r.Id != preset.Id)); _vm.Reload(); Navigate(_current); }); }); row.Children.Add(Ui.Button("Restore defaults", () => { if (Ui.Confirm(this, "Replace the preset list with the 23 reference resolutions? Saved PC dimensions are unchanged.")) Ui.Safe(this, () => { _vm.Store.SaveResolutions(ResolutionPreset.Defaults()); _vm.Reload(); Navigate(_current); }); })); panel.Children.Add(row);
+        }));
+        SelectionAction(list, row, "Remove", () => { if (list.SelectedItem is ResolutionPreset preset) Ui.Safe(this, () => { _vm.Store.SaveResolutions(_vm.Snapshot.Resolutions.Where(r => r.Id != preset.Id)); _vm.Reload(); Navigate(_current); }); });
+        row.Children.Add(Ui.Button("Restore defaults", () => { if (Ui.Confirm(this, "Replace the preset list with the 23 default resolutions? Saved PC dimensions are unchanged.")) Ui.Safe(this, () => { _vm.Store.SaveResolutions(ResolutionPreset.Defaults()); _vm.Reload(); Navigate(_current); }); })); panel.Children.Add(row);
     }
     private void Credentials(StackPanel panel)
     {
         Ui.Note(panel, "Reuse an account across PCs and gateways. Windows Credential Manager protects saved passwords."); var list = new ListBox { ItemsSource = _vm.Snapshot.Credentials, DisplayMemberPath = "Label", Height = 250 }; AutomationProperties.SetName(list, "Saved credentials");
         if (list.Items.Count == 0) Ui.Note(panel, "Nothing saved yet. Choose Add to get started.");
-        else panel.Children.Add(list); var row = new WrapPanel(); row.Children.Add(Ui.Button("Add…", () => { new CredentialEditor(this, _vm, null).ShowDialog(); Navigate(_current); })); SelectionAction(list, row, "Edit…", () => { if (list.SelectedItem is CredentialProfile credential) { new CredentialEditor(this, _vm, credential).ShowDialog(); Navigate(_current); } });
+        else panel.Children.Add(list);
+        var row = new WrapPanel();
+        row.Children.Add(Ui.Button("Add…", () => { new CredentialEditor(this, _vm, null).ShowDialog(); Navigate(_current); }));
+        SelectionAction(list, row, "Edit…", () => { if (list.SelectedItem is CredentialProfile credential) { new CredentialEditor(this, _vm, credential).ShowDialog(); Navigate(_current); } });
         SelectionAction(list, row, "Remove", () =>
         {
             if (list.SelectedItem is not CredentialProfile credential) return; var pcs = _vm.Snapshot.Connections.Where(c => c.CredentialId == credential.Id).Select(c => c.DisplayName); var gateways = _vm.Snapshot.Gateways.Where(g => g.CredentialId == credential.Id).Select(g => "Gateway: " + g.Label); var affected = pcs.Concat(gateways).ToArray();
@@ -218,7 +224,10 @@ internal sealed class SettingsWindow : Window
     {
         Ui.Note(panel, "Choose a Remote Desktop Gateway if your organization uses one. The gateway and the remote PC can use separate accounts."); var list = new ListBox { ItemsSource = _vm.Snapshot.Gateways, DisplayMemberPath = "Label", Height = 260 }; AutomationProperties.SetName(list, "RD Gateways");
         if (list.Items.Count == 0) Ui.Note(panel, "Nothing saved yet. Choose Add to get started.");
-        else panel.Children.Add(list); var row = new WrapPanel(); row.Children.Add(Ui.Button("Add…", () => { new GatewayEditor(this, _vm, null).ShowDialog(); Navigate(_current); })); SelectionAction(list, row, "Edit…", () => { if (list.SelectedItem is GatewayProfile gateway) { new GatewayEditor(this, _vm, gateway).ShowDialog(); Navigate(_current); } }); SelectionAction(list, row, "Remove", () =>
+        else panel.Children.Add(list);
+        var row = new WrapPanel();
+        row.Children.Add(Ui.Button("Add…", () => { new GatewayEditor(this, _vm, null).ShowDialog(); Navigate(_current); }));
+        SelectionAction(list, row, "Edit…", () => { if (list.SelectedItem is GatewayProfile gateway) { new GatewayEditor(this, _vm, gateway).ShowDialog(); Navigate(_current); } }); SelectionAction(list, row, "Remove", () =>
         {
             if (list.SelectedItem is not GatewayProfile gateway) return; var affected = _vm.Snapshot.Connections.Where(c => c.GatewayId == gateway.Id).Select(c => c.DisplayName).ToArray(); if (!Ui.Confirm(this, $"Remove '{gateway.Label}'?\n\nExplicitly switch these PCs to direct connections:\n{(affected.Length == 0 ? "None" : string.Join("\n", affected))}\n\nCancel to edit their gateway selections first.")) return; Ui.Safe(this, () => { _vm.ClearGatewayPreviews(gateway.Id); _vm.Store.DeleteGateway(gateway.Id); _vm.Reload(); Navigate(_current); });
         }); panel.Children.Add(row);

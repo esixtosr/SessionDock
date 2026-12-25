@@ -21,6 +21,8 @@ Run from a 64-bit Windows PowerShell 5.1 terminal with the Visual Studio .NET de
 .\scripts\Test-Engine.ps1
 ```
 
+The WPF host probe adds and detaches three fresh ActiveX controls in sequence, without connecting. Full-screen events distinguish a [container request](https://learn.microsoft.com/en-us/windows/win32/termserv/imstscadvancedsettings-containerhandledfullscreen) from a confirmed transition. Keyboard behavior still needs a live host.
+
 The standalone probe creates two independent controls and disposes them on the STA. It applies the actual preconnection property mapping using synthetic `.invalid` host names, plus nonempty synthetic and empty password setters, and fails if a required setter is rejected. It never calls Connect. Its report lists property names and HRESULTs, never assigned values. Accepted setters do not prove remote effects. Its `artifacts/verification/engine-capabilities.json` report contains OS/control versions and explicit untested capabilities, with no endpoint or account values. It makes no network connection and requires no test host. The same explicit probe also writes one randomly identified app-owned Credential Manager item, verifies a protected-secret round trip without printing the value, deletes it in `finally`, and verifies that it is absent. It does not touch other saved credentials. Test the installed package separately. The application requires the Client10 control/security members; it selects the newest available advanced/secured/transport interface and aborts if a requested mapping is unavailable. It does not downgrade to an older control or ignore failed settings.
 
 ## Connection lifecycle and credentials

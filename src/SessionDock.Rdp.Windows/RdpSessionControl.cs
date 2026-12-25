@@ -386,7 +386,14 @@ public sealed class RdpSessionControl : AxHost
         SetState(SessionState.Failed, RdpFailureDescriptions.DescribeLogonError(code), code);
         QueueDisconnect();
     }
-    internal void HandleFullScreen(bool enter) { _fullScreen = enter; if (enter) FullScreenRequested?.Invoke(this, EventArgs.Empty); else LeaveFullScreenRequested?.Invoke(this, EventArgs.Empty); }
+    internal void HandleFullScreen(bool enter, bool applied)
+    {
+        // A container-handled Ctrl+Alt+Break asks the host to change the property.
+        // Only an actual native transition confirms the updated state.
+        if (applied) _fullScreen = enter;
+        if (enter) FullScreenRequested?.Invoke(this, EventArgs.Empty);
+        else LeaveFullScreenRequested?.Invoke(this, EventArgs.Empty);
+    }
     internal void HandleMinimize() => MinimizeRequested?.Invoke(this, EventArgs.Empty);
     internal void HandleFocusReleased() => FocusReleased?.Invoke(this, EventArgs.Empty);
     private void QueueDisconnect()
