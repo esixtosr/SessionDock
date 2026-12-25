@@ -68,6 +68,12 @@ $connectionBar = $nonScriptable.GetProperty('ConnectionBarText')
 if (-not $connectionBar -or -not $connectionBar.CanWrite -or $connectionBar.PropertyType -ne [string]) {
     throw 'The generated non-scriptable interface cannot configure ConnectionBarText.'
 }
+$monitorType = $assembly.GetType('MSTSCLib.IMsRdpClientNonScriptable5', $true)
+$multimon = $monitorType.GetProperty('UseMultimon')
+if ($monitorType.GUID -ne [Guid]'4f6996d5-d7b1-412c-b0ff-063718566907' -or
+    -not $multimon -or -not $multimon.CanWrite -or -not $multimon.CanRead -or $multimon.PropertyType -ne [bool]) {
+    throw 'Unexpected multi-monitor interface or property type.'
+}
 # Microsoft documents UIParentWindowHandle on IMsRdpClientNonScriptable2.
 $dialogType = $assembly.GetType('MSTSCLib.IMsRdpClientNonScriptable2', $true)
 $dialogParent = $dialogType.GetProperty('UIParentWindowHandle')
@@ -158,6 +164,7 @@ $manifest = [ordered]@{
     eventDispatchValidated = $true
     eventSignaturesValidated = $true
     nonScriptableConnectionBarValidated = $true
+    useMultimonSignatureValidated = $true
     authenticationDialogParentValidated = $true
     passwordSetterSignaturesValidated = $true
     realLoginValidated = $false

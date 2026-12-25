@@ -1,9 +1,32 @@
+#requires -Version 5.1
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
-$destination = Join-Path $env:LOCALAPPDATA 'Programs\SessionDock'
-if (Get-Process -Name 'SessionDock' -ErrorAction SilentlyContinue) { throw 'Exit SessionDock and its tray icon before uninstalling.' }
-Remove-Item (Join-Path ([Environment]::GetFolderPath('Programs')) 'SessionDock.lnk') -ErrorAction SilentlyContinue
-Remove-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SessionDock' -Recurse -ErrorAction SilentlyContinue
-if (Test-Path $destination) { Remove-Item $destination -Recurse -Force }
-Write-Host 'SessionDock was removed. Your library, backups and app-owned saved credentials were retained for reinstall. Delete saved credentials from SessionDock Settings before uninstalling if you want to remove them.'
+if ($env:OS -ne 'Windows_NT') { throw 'This uninstaller requires Windows.' }
+. (Join-Path $PSScriptRoot 'Install-Files.ps1')
+$setupLock = Enter-SessionDockSetup
+try {
+    Assert-SessionDockInstall
+    $retired = "$destination.removed-$([Guid]::NewGuid().ToString('N'))"
+    $oldLink = "$retired.lnk"
+    try {
+        if ([IO.Directory]::Exists($destination)) {
+            # A console started inside the installed folder otherwise holds it open.
+            if (([Environment]::CurrentDirectory + '\').StartsWith(($destination + '\'), [StringComparison]::OrdinalIgnoreCase)) {
+                [Environment]::CurrentDirectory = $parentDirectory
+            }
+            [IO.Directory]::Move($destination, $retired)
+        }
+        if ([IO.File]::Exists($shortcutPath)) { [IO.File]::Move($shortcutPath, $oldLink) }
+        if (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key -Recurse }
+    } catch {
+        if ([IO.Directory]::Exists($retired)) { [IO.Directory]::Move($retired, $destination) }
+        if ([IO.File]::Exists($oldLink)) { [IO.File]::Move($oldLink, $shortcutPath) }
+        throw
+    }
+    if ([IO.File]::Exists($oldLink)) { [IO.File]::Delete($oldLink) }
+    if ([IO.Directory]::Exists($retired)) { Remove-SessionDockFiles $retired }
+    Write-Host 'SessionDock was removed. Your library, backups and saved credentials were retained for reinstall.'
+} finally {
+    $setupLock.Dispose()
+}

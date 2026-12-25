@@ -1,6 +1,8 @@
 ﻿using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
+using System.Windows.Input;
 using Microsoft.Win32;
 using SessionDock.App.ViewModels;
 using SessionDock.Core;
@@ -22,7 +24,16 @@ internal sealed class SettingsWindow : Window
         Owner = owner; _vm = vm; Title = "SessionDock Settings"; Width = 880; Height = Math.Min(680, SystemParameters.WorkArea.Height - 30); MinWidth = 680; MinHeight = 460; WindowStartupLocation = WindowStartupLocation.CenterOwner; Ui.FitToWorkArea(this);
         var root = new DockPanel(); var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10) }; _backButton = Ui.Button("← Back", Back); _forwardButton = Ui.Button("Forward →", Forward); top.Children.Add(_backButton); top.Children.Add(_forwardButton); DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
         var footer = new DockPanel { Margin = new Thickness(14) }; var done = Ui.Button("Done", Close); DockPanel.SetDock(done, Dock.Right); footer.Children.Add(done); footer.Children.Add(Ui.Text("Settings save when changed. Shared-item editors save only when you choose Save.", 12, "MutedBrush")); DockPanel.SetDock(footer, Dock.Bottom); root.Children.Add(footer);
-        var grid = new Grid(); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) }); grid.ColumnDefinitions.Add(new ColumnDefinition()); _navigation = new ListBox { ItemsSource = Categories, Margin = new Thickness(8) }; _navigation.ItemContainerStyle = new Style(typeof(ListBoxItem), (Style)FindResource(typeof(ListBoxItem))); _navigation.ItemContainerStyle.Setters.Add(new Setter(PaddingProperty, new Thickness(12))); _navigation.SelectionChanged += (_, _) => Navigate(_navigation.SelectedIndex); grid.Children.Add(_navigation); Grid.SetColumn(_page, 1); grid.Children.Add(_page); root.Children.Add(grid); Content = root; _navigation.SelectedIndex = 0;
+        var grid = new Grid(); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) }); grid.ColumnDefinitions.Add(new ColumnDefinition()); _navigation = new ListBox { ItemsSource = Categories, Margin = new Thickness(8) }; _navigation.ItemContainerStyle = new Style(typeof(ListBoxItem), (Style)FindResource(typeof(ListBoxItem))); _navigation.ItemContainerStyle.Setters.Add(new Setter(PaddingProperty, new Thickness(10, 8, 10, 8))); AutomationProperties.SetName(_navigation, "Settings categories"); _navigation.SelectionChanged += (_, _) => Navigate(_navigation.SelectedIndex); grid.Children.Add(_navigation); Grid.SetColumn(_page, 1); grid.Children.Add(_page); root.Children.Add(grid); Content = root; _navigation.SelectedIndex = 0;
+        done.IsCancel = true;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (System.Windows.Input.Keyboard.Modifiers != ModifierKeys.Alt) return;
+            if (e.SystemKey == Key.Left) Back();
+            else if (e.SystemKey == Key.Right) Forward();
+            else return;
+            e.Handled = true;
+        };
     }
     private void Navigate(int index)
     {
@@ -32,6 +43,7 @@ internal sealed class SettingsWindow : Window
         var panel = Ui.Stack(20); panel.Children.Add(Ui.Text(Categories[index], 24));
         switch (index) { case 0: General(panel); break; case 1: Personalization(panel); break; case 2: FullScreen(panel); break; case 3: Notifications(panel); break; case 4: Keyboard(panel); break; case 5: Resolutions(panel); break; case 6: Credentials(panel); break; case 7: Gateways(panel); break; case 8: Groups(panel); break; case 9: About(panel); break; }
         _page.Content = Ui.Scroll(panel);
+        _navigation.ScrollIntoView(Categories[index]);
     }
     private void Back() { if (_back.Count == 0) return; _forward.Push(_current); _historyNavigation = true; _navigation.SelectedIndex = _back.Pop(); _historyNavigation = false; }
     private void Forward() { if (_forward.Count == 0) return; _back.Push(_current); _historyNavigation = true; _navigation.SelectedIndex = _forward.Pop(); _historyNavigation = false; }
@@ -44,9 +56,11 @@ internal sealed class SettingsWindow : Window
         Toggle(panel, "Clipboard on new PCs", _vm.Snapshot.Settings.DefaultRedirection.Clipboard == ClipboardMode.Bidirectional, value => _vm.Snapshot.Settings.DefaultRedirection.Clipboard = value ? ClipboardMode.Bidirectional : ClipboardMode.Disabled);
         Toggle(panel, "Printer redirection on new PCs", _vm.Snapshot.Settings.DefaultRedirection.Printers, value => _vm.Snapshot.Settings.DefaultRedirection.Printers = value);
         Select(panel, "Sound for new PCs", _vm.Snapshot.Settings.DefaultRedirection.Sound, value => _vm.Snapshot.Settings.DefaultRedirection.Sound = value);
-        Ui.Check("Imported folder defaults: Nothing / read-only unavailable", false, panel, false);
+        Toggle(panel, "Start new PCs in full screen", _vm.Snapshot.Settings.DefaultDisplay.StartFullScreen, value => _vm.Snapshot.Settings.DefaultDisplay.StartFullScreen = value);
+        Toggle(panel, "Resize new desktops with the window", _vm.Snapshot.Settings.DefaultDisplay.DynamicResolution, value => _vm.Snapshot.Settings.DefaultDisplay.DynamicResolution = value);
         panel.Children.Add(Ui.Text("Library storage", 18)); Ui.Note(panel, "The per-user database stores profile metadata. Passwords remain in Windows Credential Manager and are excluded from exports and backups."); panel.Children.Add(Ui.Button("Export application profiles…", ExportProfiles)); panel.Children.Add(Ui.Button("Import application profiles…", ImportProfiles)); panel.Children.Add(Ui.Button("Back up database…", Backup));
         var unavailable = Ui.Stack(8);
+        Ui.Check("Imported folder defaults — unavailable", false, unavailable, false);
         Ui.Check("Configure system HTTP proxy — unavailable", false, unavailable, false); Ui.Note(unavailable, "There are no workspace downloads. RD Gateway proxy behavior needs Windows validation; the application does not override a proxy.");
         Ui.Check("Prefer UDP — unavailable as an application control", false, unavailable, false); Ui.Note(unavailable, "The installed RDP control negotiates transport. Ordinary RDP UDP is separate from AVD Shortpath; neither is claimed as verified here.");
         Ui.Check("Microsoft Teams optimization — deferred", false, unavailable, false); Ui.Check("Send optional diagnostics — unavailable", false, unavailable, false); Ui.Note(unavailable, "No diagnostics upload service exists. Redacted event logs stay in your local application-data folder and contain profile IDs, states, and error codes; no hosts, usernames, or secrets. Never include passwords in diagnostic notes.");
@@ -56,14 +70,40 @@ internal sealed class SettingsWindow : Window
     private void About(StackPanel panel)
     {
         panel.Children.Add(Ui.Text("SessionDock " + AppBuild.Version, 22));
-        Ui.Note(panel, "An independent Windows Remote Desktop connection manager. Unsigned testing preview.");
-        Ui.Note(panel, "Build: " + AppBuild.Build);
-        Ui.Note(panel, "Windows x64 · Bundled runtime; no development tools needed.");
-        Ui.Note(panel, "Running from: " + Environment.ProcessPath);
-        panel.Children.Add(Ui.Button("Copy version details", () => Ui.Safe(this, () => Clipboard.SetText(AppBuild.Details))));
-        panel.Children.Add(Ui.Button("Open downloads", () => Ui.Safe(this, () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(AppBuild.DownloadsUrl) { UseShellExecute = true }))));
-        Ui.Note(panel, "Choose the newest successful main build, then the SessionDock-v…-Windows-x64 download under Artifacts. GitHub may require sign-in. Download and extract once, close SessionDock completely, then run Install.cmd from the new folder. Your saved PCs and credentials are retained. Updates are installed manually.");
+        Ui.Note(panel, "Remote Desktop for Windows · x64 testing preview");
+        Ui.Note(panel, "Build " + AppBuild.Build);
+        Ui.Note(panel, "Running from " + Environment.ProcessPath);
+        var status = Ui.Text("", 13, "MutedBrush");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        var actions = new WrapPanel();
+        var check = new Button { Content = "Check for updates" };
+        check.Click += async (_, _) =>
+        {
+            check.IsEnabled = false;
+            status.Text = "Checking GitHub Releases…";
+            status.Text = (await AppBuild.CheckForUpdatesAsync()).Message;
+            check.IsEnabled = true;
+        };
+        actions.Children.Add(check);
+        actions.Children.Add(Ui.Button("Open downloads", () => OpenPage(AppBuild.DownloadsUrl)));
+        panel.Children.Add(actions);
+        panel.Children.Add(status);
+        Ui.Note(panel, "Extract the Windows x64 ZIP, exit SessionDock, then run Install.cmd. Updates are manual. This preview is unsigned.");
+        panel.Children.Add(Ui.Text("Help and feedback", 18));
+        Ui.Note(panel, "Copy the app version, build, Windows version and runtime. Leave private addresses and account details out of public reports.");
+        var support = new WrapPanel();
+        support.Children.Add(Ui.Button("Copy version details", () =>
+        {
+            Clipboard.SetText(AppBuild.Details);
+            status.Text = "Version details copied.";
+        }));
+        support.Children.Add(Ui.Button("Send feedback…", () => OpenPage("https://github.com/esixtosr/SessionDock/issues/new/choose")));
+        panel.Children.Add(support);
     }
+
+    private static void OpenPage(string url) =>
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+
     private void Personalization(StackPanel panel)
     {
         Select(panel, "Library view", _vm.Snapshot.Settings.View, value => _vm.Snapshot.Settings.View = value); Select(panel, "Card size", _vm.Snapshot.Settings.CardSize, value => _vm.Snapshot.Settings.CardSize = value); Toggle(panel, "Group PC connections", _vm.Snapshot.Settings.GroupConnections, value => _vm.Snapshot.Settings.GroupConnections = value);
@@ -89,12 +129,34 @@ internal sealed class SettingsWindow : Window
     }
     private void Notifications(StackPanel panel)
     {
-        Toggle(panel, "Useful tips in the notification panel", _vm.Snapshot.Settings.SmartTips, value => _vm.Snapshot.Settings.SmartTips = value); Ui.Check("New version available notices — unavailable", false, panel, false); Ui.Note(panel, "No trusted update source has been configured. Actionable errors remain visible inside the session window and in the local notification panel regardless of tips preferences.");
+        Toggle(panel, "Useful tips in the notification panel", _vm.Snapshot.Settings.SmartTips, value => _vm.Snapshot.Settings.SmartTips = value);
+        Toggle(panel, "Check for new versions at startup", _vm.Snapshot.Settings.NewVersionNotices, value => _vm.Snapshot.Settings.NewVersionNotices = value);
+        Ui.Note(panel, "When enabled, SessionDock checks the public GitHub Releases list at launch. GitHub receives a web request without your PC names, accounts or session details. Available Windows downloads appear in Notifications.");
+        Ui.Note(panel, "Connection errors always appear in the session window.");
     }
     private void Keyboard(StackPanel panel)
     {
         Select(panel, "Windows / Alt routing for new PCs", _vm.Snapshot.Settings.DefaultInput.KeyboardRouting, value => _vm.Snapshot.Settings.DefaultInput.KeyboardRouting = value); Ui.Note(panel, "Local keeps Windows/Alt combinations on this PC. RemoteWhenFocused sends them to the focused session; RemoteInFullScreen sends them remotely only in full screen. Existing PCs retain their own choice."); Ui.Note(panel, "Ctrl+C/X/V/A/Z/F go to the focused remote session. There is no global Ctrl+C interception, so terminal interrupt behavior is preserved. Closing the client disconnects and does not sign out the remote account."); Ui.Note(panel, "Ctrl+Alt+End is the native Remote Desktop security-screen shortcut. The toolbar displays this instruction; unverified key injection is not enabled.");
-        Ui.Check("Quick Launcher global shortcut — unavailable", false, panel, false); Ui.Note(panel, "No global hotkey is registered. Conflict detection and exact shortcut routing need Windows acceptance tests.");
+        panel.Children.Add(Ui.Text("Library shortcuts", 18));
+        Ui.Note(panel, "Ctrl+N adds a PC. Ctrl+F moves to search. Escape clears search. In Settings, Alt+Left and Alt+Right move through your history.");
+        var shortcut = ((App)Application.Current).Shortcut;
+        var choices = LauncherShortcut.Options;
+        var combo = Ui.Combo("Quick Launcher shortcut", choices, shortcut.Current == "" ? choices[0] : shortcut.Current, panel);
+        Ui.Note(panel, "Bring the library forward from any app while SessionDock is running. Choose None to release the shortcut.");
+        if (_vm.Snapshot.Settings.QuickLauncherHotkey != shortcut.Current)
+            Ui.Note(panel, "Windows could not register the saved shortcut. Pick another key combination.");
+        combo.SelectionChanged += (_, _) =>
+        {
+            string old = shortcut.Current;
+            string next = combo.SelectedIndex == 0 ? "" : (string)combo.SelectedItem;
+            if (next == old && next == _vm.Snapshot.Settings.QuickLauncherHotkey) return;
+            Save(() =>
+            {
+                if (!shortcut.TryChange(next)) throw new InvalidOperationException("Windows couldn’t register this shortcut. Choose another combination.");
+                _vm.Snapshot.Settings.QuickLauncherHotkey = next;
+            });
+            if (_vm.Snapshot.Settings.QuickLauncherHotkey != next) shortcut.TryChange(old);
+        };
     }
     private void Resolutions(StackPanel panel)
     {
@@ -159,7 +221,7 @@ internal sealed class SettingsWindow : Window
         panel.Children.Add(Ui.Text($"Replace library with {preview.Connections.Count} PCs", 22));
         Ui.Note(panel, $"{preview.Groups.Count} groups, {preview.Credentials.Count} credential labels, {preview.Gateways.Count} gateways, {preview.Resolutions.Count} resolution presets. This replaces all current library metadata and settings after an automatic database backup. It does not connect or delete any remote machines.");
         Ui.Note(panel, "Passwords are not imported. Imported credential IDs are isolated from existing saved secrets, so you must re-enter passwords. The original Windows Credential Manager entries remain available to your pre-import backup.");
-        Ui.Note(panel, "Unsupported requests (all monitors, high-DPI negotiation, camera/folder access, and mouse swapping) will be disabled. Tray, screenshots, and global hotkeys remain off. Every supported device redirection request requires the checkbox below.");
+        Ui.Note(panel, "All-monitor requests need two displays. Remote DPI, camera and folder access, and mouse swapping stay off. Import disables tray, previews, update checks and global shortcuts. Every supported device redirection request requires the checkbox below.");
         var devices = Ui.Check("Approve supported clipboard, sound, printer, smart-card, and microphone requests", false, panel);
         var list = new ListBox { Height = 160, ItemsSource = preview.Connections.Select(c => $"{c.DisplayName} — {c.Endpoint}").ToList() }; panel.Children.Add(list);
         panel.Children.Add(Ui.Button("Back up and replace library", () => dialog.DialogResult = true)); panel.Children.Add(Ui.Button("Cancel", () => dialog.DialogResult = false)); dialog.Content = Ui.Scroll(panel);
@@ -167,14 +229,14 @@ internal sealed class SettingsWindow : Window
         var imported = ProfileExportCodec.Import(json, devices.IsChecked == true);
         foreach (var pc in imported.Connections)
         {
-            pc.SwapMouseButtons = false; pc.Display.UseAllMonitors = false; pc.Display.HighDpi = false;
+            pc.SwapMouseButtons = false; pc.Display.HighDpi = false;
             pc.Redirection.Cameras = false; pc.Redirection.RedirectFolders = false; pc.Redirection.Folders.Clear();
         }
         imported.Settings.DefaultDisplay.UseAllMonitors = false; imported.Settings.DefaultDisplay.HighDpi = false;
         imported.Settings.DefaultRedirection.Cameras = false; imported.Settings.DefaultRedirection.RedirectFolders = false; imported.Settings.DefaultRedirection.Folders.Clear();
         var backupDirectory = Path.Combine(_vm.DataDirectory, "backups"); Directory.CreateDirectory(backupDirectory);
         var backup = Path.Combine(backupDirectory, "before-import-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-ffff") + ".db");
-        _vm.Store.CreateBackup(backup); _vm.Store.ReplaceLibrary(imported); _vm.Reload(); _vm.Previews.Clear(); App.ApplyTheme(imported.Settings.Theme); Navigate(_current);
+        _vm.Store.CreateBackup(backup); _vm.Store.ReplaceLibrary(imported); ((App)Application.Current).Shortcut.TryChange(""); _vm.Reload(); _vm.Previews.Clear(); App.ApplyTheme(imported.Settings.Theme); Navigate(_current);
         MessageBox.Show(this, "Library replaced. Re-enter passwords before connecting. A backup was saved to:\n" + backup);
     });
     private void Backup() => Ui.Safe(this, () => { var file = new SaveFileDialog { Filter = "SQLite backup (*.db)|*.db", FileName = "SessionDock-backup.db" }; if (file.ShowDialog(this) == true) { _vm.Store.CreateBackup(file.FileName); MessageBox.Show(this, "Database backup created. Saved passwords are not included."); } });

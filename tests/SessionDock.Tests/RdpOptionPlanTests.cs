@@ -107,6 +107,23 @@ public sealed class RdpOptionPlanTests
         Assert.Equal(expected, Value(RdpOptionPlan.Create(p, null, 1000, 700), "KeyboardHookMode"));
     }
     [Fact]
+    public void AllMonitorsLeavesLayoutToTheNativeControlAndRetainsSingleDisplayChoices()
+    {
+        var p = Profile();
+        p.Display = new() { UseAllMonitors = true, AutomaticResolution = false, Width = 1600, Height = 900 };
+        var options = RdpOptionPlan.Create(p, null, 720, 480);
+        Assert.DoesNotContain(options, x => x.Member is "DesktopWidth" or "DesktopHeight");
+        Assert.Equal(0, Value(options, "ContainerHandledFullScreen"));
+        Assert.Equal(false, Value(options, "SmartSizing"));
+        Assert.Equal(false, Value(options, "RedirectDrives"));
+        var saved = RdpFileCodec.Review(RdpFileCodec.Export(p)).Accept();
+        Assert.True(saved.Display.UseAllMonitors);
+        p.Display.UseAllMonitors = false;
+        var single = RdpOptionPlan.Create(p, null, 720, 480);
+        Assert.Equal(1600, Value(single, "DesktopWidth"));
+        Assert.Equal(1, Value(single, "ContainerHandledFullScreen"));
+    }
+    [Fact]
     public void UnsupportedFolderScopeNeverBecomesWholeDriveSharing()
     {
         var p = Profile(); p.Redirection.RedirectFolders = true;

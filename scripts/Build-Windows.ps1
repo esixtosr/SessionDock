@@ -25,7 +25,8 @@ if (-not $SkipInteropProbe) {
 } else { 'Interop probe explicitly skipped: phase 0 remains unverified.' | Add-Content $report }
 dotnet publish src/SessionDock.App/SessionDock.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o artifacts/SessionDock-win-x64
 if ($LASTEXITCODE -ne 0) { throw 'Publish failed.' }
-Copy-Item scripts/Install-Local.ps1,scripts/Uninstall-Local.ps1,scripts/Install.cmd -Destination artifacts/SessionDock-win-x64
+Copy-Item scripts/Install-Local.ps1,scripts/Install-Files.ps1,scripts/Uninstall-Local.ps1,scripts/Install.cmd -Destination artifacts/SessionDock-win-x64
 Copy-Item README.md,THIRD-PARTY-NOTICES.md,START-HERE.txt -Destination artifacts/SessionDock-win-x64
 Copy-Item docs,licenses -Destination artifacts/SessionDock-win-x64 -Recurse -Force
+& (Join-Path $PSScriptRoot 'Write-Manifest.ps1') -BundlePath (Join-Path $root 'artifacts/SessionDock-win-x64')
 'Build and automated tests completed. Interactive RDP, UI and installation tests are NOT proven by this script. Follow docs/WINDOWS-ACCEPTANCE.md.'

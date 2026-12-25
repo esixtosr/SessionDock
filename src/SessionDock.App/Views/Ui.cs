@@ -34,23 +34,38 @@ internal static class Ui
     {
         parent.Children.Add(Text(label)); var c = new ComboBox { ItemsSource = items.ToList(), SelectedItem = selected }; AutomationProperties.SetName(c, label); if (c.SelectedIndex < 0) c.SelectedIndex = 0; parent.Children.Add(c); return c;
     }
-    public static void Note(Panel panel, string text) => panel.Children.Add(Text(text, 12, "MutedBrush"));
+    public static void Note(Panel panel, string text) => panel.Children.Add(Text(text, 13, "MutedBrush"));
+    public static (StackPanel Left, StackPanel Right) Pair(Panel parent)
+    {
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        var left = new StackPanel { Margin = new Thickness(0, 0, 7, 0) };
+        var right = new StackPanel { Margin = new Thickness(7, 0, 0, 0) };
+        Grid.SetColumn(right, 1);
+        row.Children.Add(left);
+        row.Children.Add(right);
+        parent.Children.Add(row);
+        return (left, right);
+    }
     public static StackPanel Stack(double margin = 16) => new() { Margin = new Thickness(margin) };
     public static ScrollViewer Scroll(UIElement content) => new() { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     public static void Error(Window owner, Exception error) => MessageBox.Show(owner, error.Message, "SessionDock", MessageBoxButton.OK, MessageBoxImage.Error);
-    public static bool Confirm(Window owner, string text) => MessageBox.Show(owner, text, "SessionDock", MessageBoxButton.OKCancel, MessageBoxImage.Warning) == MessageBoxResult.OK;
+    public static bool Confirm(Window owner, string text) => MessageBox.Show(owner, text, "SessionDock", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel) == MessageBoxResult.OK;
     public static string? Ask(Window owner, string title, string label, string initial = "")
     {
         var dialog = new Window { Owner = owner, Title = title, Width = 450, Height = 230, MinWidth = 330, WindowStartupLocation = WindowStartupLocation.CenterOwner, ResizeMode = ResizeMode.CanResize };
         var root = Stack(); var text = Input(label, initial, root); var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         var save = Button("Save", () => { if (!string.IsNullOrWhiteSpace(text.Text)) dialog.DialogResult = true; }); save.IsDefault = true;
-        var cancel = Button("Cancel", () => dialog.DialogResult = false); cancel.IsCancel = true; buttons.Children.Add(cancel); buttons.Children.Add(save); root.Children.Add(buttons); dialog.Content = Scroll(root); dialog.Loaded += (_, _) => text.Focus();
+        save.IsEnabled = !string.IsNullOrWhiteSpace(text.Text);
+        text.TextChanged += (_, _) => save.IsEnabled = !string.IsNullOrWhiteSpace(text.Text);
+        var cancel = Button("Cancel", () => dialog.DialogResult = false); cancel.IsCancel = true; buttons.Children.Add(cancel); buttons.Children.Add(save); root.Children.Add(buttons); dialog.Content = Scroll(root); dialog.Loaded += (_, _) => { text.Focus(); text.SelectAll(); };
         FitToWorkArea(dialog); return dialog.ShowDialog() == true ? text.Text.Trim() : null;
     }
     public static StackPanel Footer(Panel root, Action save, Action cancel)
     {
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(12) };
-        var close = Button("Cancel", cancel); close.IsCancel = true; var accept = Button("Save", save); accept.IsDefault = true; buttons.Children.Add(close); buttons.Children.Add(accept); root.Children.Add(buttons); return buttons;
+        var close = Button("Cancel", cancel); close.IsCancel = true; var accept = Button("Save", save); accept.IsDefault = true; accept.MinWidth = 90; close.MinWidth = 90; buttons.Children.Add(close); buttons.Children.Add(accept); root.Children.Add(buttons); return buttons;
     }
     public static void FitToWorkArea(Window window)
     {

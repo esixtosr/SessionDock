@@ -8,13 +8,16 @@
     <ImplicitUsings>disable</ImplicitUsings>
     <UseWindowsForms>true</UseWindowsForms>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ApplicationIcon>SessionDock.ico</ApplicationIcon>
+    <Product>SessionDock</Product>
+    <Description>SessionDock Remote Desktop Manager</Description>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>SessionDock</AssemblyName>
     <RootNamespace>SessionDock.App</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
     <!-- Pin bundled runtimes without applying that version to the Windows SDK projection pack. -->
-    <KnownFrameworkReference Update="Microsoft.NETCore.App;Microsoft.WindowsDesktop.App;Microsoft.WindowsDesktop.App.WPF;Microsoft.WindowsDesktop.App.WindowsForms" DefaultRuntimeFrameworkVersion="10.0.13" LatestRuntimeFrameworkVersion="10.0.13" />
+    <KnownFrameworkReference Update="Microsoft.NETCore.App;Microsoft.WindowsDesktop.App;Microsoft.WindowsDesktop.App.WPF;Microsoft.WindowsDesktop.App.WindowsForms" DefaultRuntimeFrameworkVersion="10.0.16" LatestRuntimeFrameworkVersion="10.0.16" />
     <ProjectReference Include="../SessionDock.Core/SessionDock.Core.csproj" />
     <ProjectReference Include="../SessionDock.Infrastructure/SessionDock.Infrastructure.csproj" />
     <ProjectReference Include="../SessionDock.Rdp.Windows/SessionDock.Rdp.Windows.csproj" />

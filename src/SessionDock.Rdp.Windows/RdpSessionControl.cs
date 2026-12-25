@@ -57,7 +57,9 @@ public sealed class RdpSessionControl : AxHost
         new("RD Gateway", _transport is null ? CapabilityStatus.Unavailable : CapabilityStatus.Conditional, "Separate gateway credentials; real gateway, bypass, and proxy tests pending."),
         new("Exact folder sharing and read-only", CapabilityStatus.Unavailable, "No folder request is converted into whole-drive sharing."),
         new("Last-session previews", CapabilityStatus.Conditional, "Optional app-window compositor capture cropped to the RDP client, with native rendering fallback; actual remote capture requires interactive verification."),
-        new("Directional clipboard, camera, multi-monitor, remote DPI, mouse swap", CapabilityStatus.Unavailable, "No verified implementation; UI must keep controls unavailable."),
+        new("Multiple monitors", _canFullScreen ? CapabilityStatus.Conditional : CapabilityStatus.Unavailable,
+            "Uses the native full-screen monitor layout on request. Requires two displays and host support."),
+        new("Directional clipboard, camera, remote DPI, mouse swap", CapabilityStatus.Unavailable, "No verified implementation; UI must keep controls unavailable."),
         new("Cloud workspaces, published apps, Teams, Shortpath", CapabilityStatus.Deferred, "Outside the saved-PC release.")
     ];
     /// <summary>Applies preconnection settings only. Intended for the explicit no-network Windows probe.
@@ -92,6 +94,8 @@ public sealed class RdpSessionControl : AxHost
             catch (Exception ex) when (ex is COMException or TargetInvocationException or MissingMethodException or NotSupportedException)
             { results.Add(new(option.Target.ToString(), option.Member, false, ComDispatch.ErrorCode(ex))); }
         }
+        foreach (var enabled in new[] { true, false })
+            results.Add(new("NonScriptable5", $"UseMultimon ({enabled})", GeneratedInteropBridge.TrySetMultiMonitor(_client, enabled), null));
         using var probePassword = new System.Security.SecureString();
         // Reserved synthetic marker only, never a real credential or a network connection.
         foreach (char character in "SessionDock-Probe-Only!42") probePassword.AppendChar(character);
@@ -167,8 +171,11 @@ public sealed class RdpSessionControl : AxHost
         _reconnectAllowed = profile.AutoReconnect;
         _certificatePolicy = profile.CertificatePolicy;
         _authenticationWarningPending = _authenticationWarningSeen = false;
-        _dynamicResolution = profile.Display.DynamicResolution;
-        _startedFullScreen = profile.Display.StartFullScreen;
+        bool multiple = profile.Display.UseAllMonitors;
+        if (multiple && (Screen.AllScreens.Length < 2 || !_canFullScreen || !GeneratedInteropBridge.TrySetMultiMonitor(_client, true)))
+            throw new NotSupportedException("All monitors requires two displays and Windows multi-monitor support. Turn off Use all monitors under Display to use one screen.");
+        _dynamicResolution = !multiple && profile.Display.DynamicResolution;
+        _startedFullScreen = multiple || profile.Display.StartFullScreen;
         _fullScreen = false;
         _usesGateway = gateway is not null;
         _limitations.Clear();
@@ -192,6 +199,7 @@ public sealed class RdpSessionControl : AxHost
             if (!GeneratedInteropBridge.TrySetAuthenticationDialogParent(_client, AuthenticationDialogParentWindow != IntPtr.Zero ? AuthenticationDialogParentWindow : Handle))
                 _limitations.Add("Native dialog parenting is unavailable. Check Windows for the security dialog; no warning is automatically approved.");
             _canFullScreen = GeneratedInteropBridge.TrySetConnectionBarText(_client);
+            if (multiple && !_canFullScreen) throw new NotSupportedException("Windows could not prepare full screen for this monitor layout.");
             if (!_canFullScreen) _limitations.Add("Native full screen requires the generated Windows interop wrapper and successful ConnectionBarText setup.");
             ComDispatch.Set(_client, "UserName", credentials.Username);
             ComDispatch.Set(_client, "Domain", credentials.Domain);
@@ -227,14 +235,14 @@ public sealed class RdpSessionControl : AxHost
         _resizeTimer.Stop();
         if (!HasAttachedClient()) return;
         if (_advanced is not null) ComDispatch.TrySet(_advanced, "EnableAutoReconnect", false);
-        if (State is SessionState.Disconnected or SessionState.Failed) { ClearControlPasswords(); return; }
+        if (State is SessionState.Disconnected or SessionState.Failed or SessionState.Disconnecting) { ClearControlPasswords(); return; }
         _nativeDisconnectPending = true;
         SetState(SessionState.Disconnecting, "Disconnecting. The remote user will not be signed out.");
         try { ComDispatch.Call(_client, "Disconnect"); }
         catch (Exception ex) when (ex is COMException or TargetInvocationException)
         {
             _nativeDisconnectPending = false;
-            SetState(SessionState.Failed, "The disconnect request failed. Close this session window to release its local control.", ComDispatch.ErrorCode(ex));
+            SetState(SessionState.Failed, "Windows could not confirm the disconnect. Check the remote session before retrying.", ComDispatch.ErrorCode(ex));
         }
         ClearControlPasswords();
     }
@@ -292,16 +300,17 @@ public sealed class RdpSessionControl : AxHost
         return false;
     }
 
-    internal void HandleConnecting() { if (!_deliberateDisconnect && !_failed && !_nativeDisconnectPending) SetState(SessionState.Connecting, "Connecting…"); }
-    internal void HandleAuthenticating() { if (!_deliberateDisconnect && !_failed && !_nativeDisconnectPending) SetState(SessionState.Authenticating, "Transport connected. Waiting for successful sign-in…"); }
+    internal void HandleConnecting() { if (State == SessionState.Connecting && !_deliberateDisconnect) SetState(SessionState.Connecting, "Connecting…"); }
+    internal void HandleAuthenticating() { if (State == SessionState.Connecting && !_deliberateDisconnect) SetState(SessionState.Authenticating, "Waiting for Windows to confirm sign-in…"); }
     internal void HandleLoginComplete()
     {
-        if (_deliberateDisconnect || _failed || _nativeDisconnectPending || State == SessionState.Disconnecting) { QueueDisconnect(); return; }
+        if (_disposed || State == SessionState.Connected) return;
+        if (_deliberateDisconnect || _failed || _nativeDisconnectPending || State is SessionState.Disconnecting or SessionState.Disconnected or SessionState.Failed) { QueueDisconnect(); return; }
         _authenticationWarningPending = false;
         _loggedOn = true;
         _failed = false;
         SetState(SessionState.Connected, "Signed in. Requested features may be restricted by remote host policy.");
-        if (_startedFullScreen) BeginInvoke(() => SetFullScreen(true));
+        if (_startedFullScreen) BeginInvoke(() => { if (!_disposed && State == SessionState.Connected) SetFullScreen(true); });
     }
     internal void HandleDisconnected(int reason)
     {
@@ -326,26 +335,33 @@ public sealed class RdpSessionControl : AxHost
     }
     internal void HandleFatalError(int code)
     {
+        if (_disposed || _deliberateDisconnect || _failed || _nativeDisconnectPending) return;
         _reconnectAllowed = false;
         _failed = true;
         SetState(SessionState.Failed, "The RDP control reported a fatal error. Automatic retry is stopped.", code);
         QueueDisconnect();
     }
     internal void HandleWarning(int code) => SetState(State, "The RDP control reported a warning. Check the remote session before relying on requested features.", code);
-    internal bool HandleAutoReconnect(int attempt)
+    internal bool HandleAutoReconnect(int attempt, bool networkAvailable = true)
     {
-        if (_deliberateDisconnect || !_reconnectAllowed || _failed || !_loggedOn || attempt > 3) return false;
-        SetState(SessionState.Reconnecting, $"Reconnecting after interruption (attempt {attempt} of at most 3).");
+        if (_disposed || _deliberateDisconnect || _failed || _nativeDisconnectPending ||
+            !SessionRecovery.CanResume(State, _loggedOn, _reconnectAllowed, attempt)) return false;
+        string message = !networkAvailable ? "Waiting for the network. Check your Wi-Fi or VPN, or cancel to stop reconnecting."
+            : attempt == 0 ? "The connection dropped. Trying to restore the session…"
+            : $"Restoring the session (attempt {attempt} of {SessionRecovery.MaxAttempts})…";
+        SetState(SessionState.Reconnecting, message);
         return true;
     }
     internal void HandleAutoReconnected()
     {
-        if (_deliberateDisconnect || !_reconnectAllowed || _failed || _nativeDisconnectPending) { QueueDisconnect(); return; }
-        SetState(_loggedOn ? SessionState.Connected : SessionState.Authenticating, _loggedOn ? "The control restored the previously signed-in session." : "Reconnected transport; waiting for successful sign-in.");
+        if (_disposed || State == SessionState.Connected) return;
+        if (_deliberateDisconnect || !_reconnectAllowed || !_loggedOn || _failed || _nativeDisconnectPending ||
+            State != SessionState.Reconnecting) { QueueDisconnect(); return; }
+        SetState(SessionState.Connected, "Connection restored.");
     }
     internal void HandleAuthenticationWarning()
     {
-        if (_deliberateDisconnect || _failed || _nativeDisconnectPending) return;
+        if (_disposed || _deliberateDisconnect || _failed || _nativeDisconnectPending || State == SessionState.Disconnected) return;
         _reconnectAllowed = false;
         if (_advanced is not null) ComDispatch.TrySet(_advanced, "EnableAutoReconnect", false);
         _authenticationWarningPending = _authenticationWarningSeen = true;
@@ -362,14 +378,12 @@ public sealed class RdpSessionControl : AxHost
     }
     internal void HandleLogonError(int code)
     {
-        if (_deliberateDisconnect || _failed || _nativeDisconnectPending) return;
+        if (_disposed || _deliberateDisconnect || _failed || _nativeDisconnectPending || State == SessionState.Disconnected) return;
         // Negative arbitration notifications -2/-4/-5 and warning 3 are not bad credentials.
         if (code is -2 or -4 or -5 or 3) { SetState(SessionState.Authenticating, "Windows requires your attention in the remote sign-in screen.", code); return; }
         _reconnectAllowed = false;
         _failed = true;
-        SetState(SessionState.Failed, code is 1 or unchecked((int)0xC0000224)
-            ? "The account password must be changed. Automatic retry is stopped."
-            : "Sign-in failed or account policy blocked access. Check the credentials and account status; automatic retry is stopped.", code);
+        SetState(SessionState.Failed, RdpFailureDescriptions.DescribeLogonError(code), code);
         QueueDisconnect();
     }
     internal void HandleFullScreen(bool enter) { if (enter) FullScreenRequested?.Invoke(this, EventArgs.Empty); else LeaveFullScreenRequested?.Invoke(this, EventArgs.Empty); }

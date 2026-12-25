@@ -6,6 +6,24 @@ namespace SessionDock.Rdp.Windows;
 /// <summary>Uses only the wrapper generated from Windows' own type library. No guessed IUnknown vtables.</summary>
 internal static class GeneratedInteropBridge
 {
+    public static bool TrySetMultiMonitor(object control, bool enabled)
+    {
+        try
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "Interop.MSTSCLib.dll");
+            if (!File.Exists(path)) return false;
+            var type = Assembly.LoadFrom(path).GetType("MSTSCLib.IMsRdpClientNonScriptable5", throwOnError: true)!;
+            if (type.GUID != new Guid("4F6996D5-D7B1-412C-B0FF-063718566907")) return false;
+            var property = type.GetProperty("UseMultimon");
+            if (property?.PropertyType != typeof(bool) || !property.CanRead || !property.CanWrite) return false;
+            property.SetValue(control, enabled);
+            return property.GetValue(control) is bool actual && actual == enabled;
+        }
+        catch (Exception ex) when (ex is IOException or BadImageFormatException or TypeLoadException or
+            TargetInvocationException or COMException or ArgumentException or InvalidCastException or TargetException)
+        { return false; }
+    }
+
     public static bool TrySetAuthenticationDialogParent(object control, IntPtr parent)
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Interop.MSTSCLib.dll");

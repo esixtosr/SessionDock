@@ -3,6 +3,14 @@ namespace SessionDock.Rdp.Windows;
 /// <summary>Messages from numeric documented codes; no raw server or COM strings enter diagnostics.</summary>
 public static class RdpFailureDescriptions
 {
+    public static string DescribeLogonError(int code) => code switch
+    {
+        0 or unchecked((int)0xC000006D) => "Windows rejected the username or password. Automatic retries stopped. Choose Use different credentials to sign in once without changing the saved account.",
+        1 or unchecked((int)0xC0000224) => "The password must be changed. Update it through your organization’s password change process before connecting.",
+        -1 or -6 or unchecked((int)0xC000006E) => "Account policy blocked access. Ask the administrator to check sign-in hours and Remote Desktop permissions.",
+        _ => "Windows could not complete sign-in. Automatic retries stopped. Check the account status and the code in Connection details."
+    };
+
     public static string Describe(int reason, int extended, bool usesGateway)
     {
         var extendedMessage = extended switch
@@ -12,7 +20,7 @@ public static class RdpFailureDescriptions
             4 => "The host ended sign-in because its logon time limit expired.",
             5 => "Another connection replaced this remote session.",
             7 or 8 or 9 => "The host denied access under its permissions or security policy. Ask its administrator to verify RDP access.",
-            10 => "The host requires freshly entered credentials. Select Ask when required and enter them for this connection.",
+            10 => "The host requires freshly entered credentials. Choose Use different credentials or set this PC to Ask when required.",
             >= 256 and <= 267 => "Remote Desktop licensing failed. Ask the host administrator to check RDS licensing.",
             768 => "The host rejected the supplied credentials. Automatic retry is stopped; verify the account before trying again.",
             _ => null
@@ -34,7 +42,7 @@ public static class RdpFailureDescriptions
             3079 => "An account restriction blocked sign-in. Check the account's permitted hours and host access.",
             3847 or 4615 => "The password has expired or must be changed. Update it through the account's approved password-change process.",
             5639 or 5895 => "Windows credential delegation policy blocked the connection. Ask the administrator to verify the host trust and policy.",
-            8455 => "The server requires fresh credentials. Select Ask when required and enter them for this connection.",
+            8455 => "The server requires fresh credentials. Choose Use different credentials or set this PC to Ask when required.",
             6151 => "The authentication authority could not be reached. Check domain connectivity and the account domain.",
             8711 or 7175 => "Smart-card authentication failed. Check card status and PIN; automatic retry is stopped.",
             2056 or 2312 => "Remote Desktop license negotiation failed. Ask the host administrator to check RDS licensing.",

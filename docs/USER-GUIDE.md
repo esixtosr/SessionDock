@@ -1,71 +1,74 @@
-# Using SessionDock Preview
+# Using SessionDock
 
-## Your PC library
+SessionDock keeps your Remote Desktop PCs together on Windows 11 x64. You can organize and edit them offline. To connect, the remote computer must accept Remote Desktop connections and your account must have access. Use your usual VPN or Remote Desktop Gateway if required.
 
-The normal first launch is empty. Choose **Add → Add PC**. A PC can be a DNS name, IPv4 address, bracketed IPv6 address or host with a custom port. No network access is needed to save a profile. Use a friendly name and group to organize it. Saving applies all four tabs together; Cancel discards the draft.
+## Install or update
 
-Choose grid or list, sort by name/last connection/creation, and search by name, host, group or credential label. Search includes matching PCs in collapsed groups without changing the saved expansion preference. Favorites is a filtered view of the same library. A single click selects; double-click or Enter connects. A second connect action focuses its existing session window.
+1. Download **SessionDock-v0.1.0-preview.6-win-x64.zip** under **Assets** on the [Preview 6 release page](https://github.com/esixtosr/SessionDock/releases/tag/v0.1.0-preview.6). Choose **Extract All** into a new folder. The ZIP includes the Windows runtime.
+2. If updating, choose **Settings → General → Back up database** first. Finish any remote work, then choose **Exit SessionDock**. If the tray launcher is on, closing the library alone leaves the app running.
+3. Run **Install.cmd** in the new folder to add SessionDock to Start for your Windows account. To run without installing, open **SessionDock.exe** from the extracted folder instead. Keep its other files with it.
+4. Open **Settings → About**. Check the version and the location of the running copy, especially if you also kept an older portable folder.
 
-Right-click or use the card menu to edit, duplicate, favorite, move, export or delete. Deleting a profile does not delete anything on the remote computer. Removing a custom group moves its PCs to Saved Devices. Saved Devices cannot be removed.
+This preview is unsigned. Windows may show an unknown publisher warning. If setup is blocked, keep your security settings in place and [report the message](TESTING-FOR-FRIENDS.md#send-feedback).
 
-## Credentials and gateways
+Setup checks the extracted files before replacing the installed copy in `%LOCALAPPDATA%\Programs\SessionDock`. If verification fails, download and extract a fresh ZIP. If setup reports a restored installation, close any open copies and retry. Upgrading from Preview 2 leaves the old program folder under `%LOCALAPPDATA%\Programs\SessionDock.previous-…` because that version lacked a file list. Review it before removing it. Your library lives separately.
 
-**Ask when required** prompts locally for each new connection. The prompt is not saved. A named credential profile stores its label/username/domain in SQLite and its password in Windows Credential Manager for the current Windows account. It uses an application-specific target, not a global `TERMSRV` entry.
+For later versions, choose **Settings → About → Check for updates**. To check at launch, enable **Settings → Notifications → Check for new versions at startup**. The check reads the project's public release list from GitHub without sending your PC library or passwords. **Open downloads** opens [GitHub Releases](https://github.com/esixtosr/SessionDock/releases). You decide when to download and install an update.
 
-Editing a credential profile changes future connections referencing it. A blank password preserves the saved secret. Use the explicit clear checkbox to remove it. Deleting a credential profile identifies affected PCs and gateways and moves them to prompting. Passwords are never included in profile exports or database backups; credential labels, usernames and domains are metadata and are included.
+## Save and find a PC
 
-RD Gateways are actual Remote Desktop Gateway services. They are not routers or VPN servers. Create a gateway in Settings and assign it to a PC. The gateway may have a different named credential profile than the PC. Bypass uses the control's documented direct-first gateway behavior; it is not a local-address heuristic. Removing an in-use gateway requires confirmation that affected PCs should connect directly.
+1. Choose **Add → Add PC** or press **Ctrl+N**. Enter a computer name, IPv4 address or bracketed IPv6 address. Append `:port` for a custom port.
+2. Leave **Credentials** on **Ask when required** for your first connection. Set a friendly name and group. Review the four tabs, then choose **Save**. Cancel discards the PC draft.
+3. Double-click the card or select it and press **Enter**. A second connect action brings its existing window forward. Open another PC to work in two sessions.
 
-## Sessions
+**Ctrl+F** searches names, hosts, groups and credential labels. Press **Down** to focus a result, **Enter** to connect or **F2** to edit. **Esc** clears the search while the search field has focus. Matching PCs in collapsed groups are visible while searching. Switch between grid and list, or sort by name, last connection or date added.
 
-Each PC has its own independent session window. The toolbar remains outside the native remote surface. The library shows Connected only after the ActiveX control reports completed logon. Merely opening a window, connecting a socket or starting authentication does not qualify.
+Right-click a PC to duplicate, favorite, move, export or delete its profile. **Favorites** shows the same saved PCs. Deleting a profile leaves the remote computer alone. Removing a group moves its PCs to **Saved Devices**.
 
-Disconnect or close the session window to end the local connection. SessionDock does not send remote sign-out. Full screen has an explicit return action and native Ctrl+Alt+Break toggle; Ctrl+Alt+Left/Right releases remote focus where supported. Focus the remote session and press Ctrl+Alt+End for the remote Windows security screen. Automated Ctrl+Alt+Delete injection is unavailable.
+## Sign in and recover a connection
 
-Normal Ctrl+C/X/V/A/Z/F are not globally intercepted; in a terminal, Ctrl+C remains an interrupt. Windows/Alt routing is a per-PC choice. Keep local control available during initial keyboard/full-screen tests.
+**Ask when required** prompts for this connection only. To reuse an account, open **Settings → Credentials → Add**, save a label and username, and select the account when editing the PC. You can enter `DOMAIN\user` or `user@domain` and leave the separate domain field blank.
 
-Automatic reconnect is requested only for eligible interruptions after sign-in, with bounded retries. Deliberate disconnect, authentication trouble and a certificate decision stop retries. After a failure, correct the cause before retrying.
+SessionDock stores saved passwords in Windows Credential Manager for your account. Editing a shared credential affects future connections to every PC and gateway that uses it. Leaving the password blank while editing preserves the saved password. Select the clear-password checkbox to remove it. Removing the whole credential switches affected entries to prompting.
 
-## Requested connection options
+| If this happens | What to do |
+|---|---|
+| A saved password has changed | Choose **Use different credentials** from a disconnected PC's menu or the recovery screen. This tries the destination account once. The saved PC and gateway credentials stay unchanged. To keep a new password, edit the shared credential separately. |
+| The network drops | Check the network and VPN. If automatic reconnect is on, the app can try again after a completed sign-in. Choose **Cancel reconnect** to stop. **Retry** starts a new attempt using the PC's usual credential choice. |
+| The saved PC changed | Close the session window and reopen it from the library to load its latest settings. |
+| You see a certificate warning | Cancel if the identity is unexpected or uncertain. Verify the computer name and certificate with its administrator. **Strict** is the default. The optional **Interactive** setting lets Windows show warnings where policy allows. See [certificate authentication](CERTIFICATE-AUTHENTICATION.md). |
+| The session never becomes usable | Open **Connection details** and note the status or error code. Remove the endpoint and account details before sharing feedback. |
 
-Display distinguishes the number of remote pixels from scaling those pixels into the window. Fixed dimensions retain a specific remote size; Fit scales its image; dynamic resizing requests a changed remote resolution after resize. Failed dynamic resizing keeps the session open at its prior size. Multi-monitor and remote DPI optimizations remain unavailable until proven against the Windows engine.
+For a Remote Desktop Gateway, add the service in **Settings → Gateways**, then choose it under the PC's **General** tab. Its credentials are separate. Enter the gateway's DNS name or IPv4 address without a custom port. Bypass asks Windows to try a direct connection first. Removing a gateway asks you to confirm which PCs will connect directly.
 
-Clipboard, printers, smart cards, microphone and sound are requests; remote policy can block them. Test each actual remote effect before relying on it. Camera, exact folder sharing/read-only, directional clipboard and session-local mouse swapping remain unavailable. SessionDock never silently substitutes a whole drive for a selected folder.
+## Work in a session
 
-Active sessions use their connection-time profile copy. Saved changes apply to the next connection. Global defaults only apply to newly created PCs.
+**Connected** appears after Windows reports a completed sign-in. **Disconnect** ends the connection without requesting a remote sign-out. The remote computer's own policies can still end an idle or disconnected session.
 
-## Settings and recovery
+- **Display** lets you request a resolution. Fit scales the existing image. Resize asks the remote PC to change its desktop dimensions. If the request fails, keep working at the existing size.
+- **Use all monitors in full screen (preview)** requires at least two displays, compatible Windows controls and host support. Windows manages the layout in this mode. If unavailable, turn it off in **Display**, save and reopen the PC. Actual multi-monitor behavior needs testing.
+- **Ctrl+Alt+Break** toggles native full screen where supported. **Ctrl+Alt+Left** or **Ctrl+Alt+Right** can return focus to the local toolbar. Use **Ctrl+Alt+End** in the remote desktop for its Windows security screen. Choose Windows and Alt key routing in **General**.
+- **Devices & Audio** controls clipboard, printer, smart card, microphone and audio requests. The host can restrict them. Close the session window and reopen it after editing a PC. Defaults in Settings affect new PCs.
 
-Settings follow the nine reference categories. Functional changes save when made; credential/gateway/group editors have explicit Save/Cancel. Unsupported options carry an explanation and cannot silently simulate a feature.
+One-way clipboard, selected-folder and read-only sharing, camera redirection, remote DPI optimization and session-only mouse swapping are unavailable. Cloud workspaces and published apps are deferred.
 
-Tray Quick Launcher is optional. With it enabled, closing the library hides it and leaves sessions running. Use **Exit SessionDock** to disconnect and exit. Automatic startup and a global launcher hotkey are not implemented. The application does not enable either behind the scenes.
+## Personalize the library
 
-Optional last-session previews are available in **Settings → Personalization → Save last-session previews** (off by default). They may contain private remote content. While a signed-in session is open, the app samples its own session window through Windows Graphics Capture every five seconds and crops to the remote-control area, retaining one small image in memory. On Disconnect or accepted window close it saves the latest usable sample; on connection loss it saves the last usable sample. A timestamped **Last session** image is a saved preview, never a live-status indicator. Actual connection state is shown separately. With no usable image, cards show a computer illustration.
+In **Settings → Personalization**, choose the view, card size, grouping and Light, Dark or System appearance. Turn on **Quick Launcher** to keep the app in the Windows tray. Closing the library then hides it and leaves sessions open. Use **Exit SessionDock** to disconnect and quit.
 
-Previews are encrypted with Windows DPAPI for your account in the local thumbnails cache. They are excluded from profile exports and database backups. Disabling previews hides them and erases buffered images, but retains encrypted files; **Clear previews** removes saved files, clears pending images in open sessions, and turns capture off until re-enabled. Deleting a PC removes its preview; replacing the library clears previews. Capture is best effort: hidden/minimized, blank or unsupported surfaces retain the previous saved image or fallback. The most recent usable sample can be older than disconnect, as its timestamp indicates. Windows may show a capture border around the session window. Connection details reports whether a preview was captured, is waiting, or failed. Full-screen/obscured real RDP rendering still needs testing; the app never captures an entire monitor or substitutes a screenshot of your local desktop. No diagnostics upload or update service is configured.
+In **Settings → Keyboard → Quick Launcher shortcut**, select a preset to bring the library forward from another app while SessionDock is running. Choose another preset if Windows reports a conflict, or **None** to release the shortcut. Inside Settings, **Alt+Left** and **Alt+Right** move through pages you visited.
 
-Use Settings → General to export metadata or back up the database. The normal library is `%LOCALAPPDATA%\SessionDock\library.db`. SQLite's backup operation produces a consistent copy including committed WAL data. Before a schema upgrade an existing database is backed up. A newer unsupported schema is refused rather than overwritten.
+**Save last-session previews** is off by default. When enabled, a small image of the remote desktop may be saved when the session ends. It can contain private content. Check the timestamp and **Connection details** for capture status. A minimized or blank desktop can leave the previous preview in place. SessionDock skips capture when using all monitors or **Use different credentials**.
 
-For manual database recovery, exit the app and tray, retain the current database and its `-wal`/`-shm` files in a separate folder, and restore a trusted backup as `library.db`. Do not mix sidecar files from an older database with a replacement. Restart. This is metadata recovery; passwords remain separate in the current Windows account's Credential Manager.
+Windows encrypts saved images for your account. Turning the setting off stops capture and hides existing images. **Clear previews** also erases the images and turns capture off.
 
-RDP import shows a review, rejects invalid values, reports unsupported properties and never connects automatically. Alternate shells, RemoteApp commands, scripts and credential blobs are not imported. Device redirection requires an explicit decision. Application-profile JSON imports likewise do not carry passwords or inherit saved secrets merely because an imported ID matches.
+## Back up, import and remove
 
-## Installation and removal
+**Settings → General → Back up database** saves a copy of the library. Database backups and profile exports include sensitive names and addresses. Keep them private. Passwords and preview images stay separate.
 
-The per-user installer copies the bundle into `%LOCALAPPDATA%\Programs\SessionDock` and creates a Start menu shortcut. Exit SessionDock before upgrading. This preview is unsigned and Windows installation behavior remains to be tested.
+- **Add → Import RDP file** opens a review before saving. Review requested devices. Importing does not connect automatically or run commands from a file.
+- **Export application profiles** writes a JSON file. **Import application profiles** replaces the library and settings after creating a backup. Close all session windows first. Review redirection choices. Import clears previews and requires passwords to be entered again.
+- To restore a trusted database backup, exit the app and tray. Move `%LOCALAPPDATA%\SessionDock\library.db` and any `library.db-wal` and `library.db-shm` files together to a separate recovery folder. Copy the backup into the original folder as `library.db`, then reopen SessionDock. Do not mix old sidecar files with the restored database.
+- To uninstall, exit SessionDock and use **Windows Settings → Apps → Installed apps → SessionDock Preview → Uninstall**. The library, backups, previews and saved passwords remain for reinstall. If you want to clear previews or remove saved credentials, do so in SessionDock before uninstalling.
 
-Uninstall via Installed Apps or the installed `Uninstall-Local.ps1`. Library data and app-owned credentials are retained for reinstall. To remove saved passwords, delete their profiles in Settings before uninstalling. No startup item, firewall rule or trusted certificate is installed. MSIX has a separate packaging/acceptance path.
-
-## Server certificate authentication
-
-Strict remains the default. Optional Interactive mode uses native Windows warnings subject to policy. Read [certificate security and W11PC4-Public testing](CERTIFICATE-AUTHENTICATION.md) before enabling it.
-
-## Version and updates
-
-The library footer and **Settings → About** show the running version. About also shows the source build and executable location, with **Copy version details** for troubleshooting. **Open downloads** opens the repository's main Windows build list; select the newest successful build and its numbered **Windows-x64** artifact. GitHub sign-in may be required. This is a manual download link, not an automatic update checker.
-
-The Windows artifact contains the app directly: extract once into a new folder. Close the old app and its tray icon, run **Install.cmd** from the new folder, and reopen from Start. The installer prints the incoming version and writes the same version to Windows Installed Apps. Saved profiles, credentials and previews are retained. **SessionDock-release-files** is a separate developer artifact containing source/packaged archives; ordinary users should choose the numbered Windows-x64 download.
-
-## Appearance
-
-Preview 4 introduces a navy-and-teal style inspired by [Edwin's portfolio](https://edwinsixtos.com/), with outline buttons, clearer selected navigation and softer device cards. **Settings → Personalization → Appearance** still supports Dark, Light and System. High-contrast mode uses Windows system brushes. Keyboard focus is outlined; status labels continue to convey connection state in text as well as color. Search shows a hint when empty, and PC editor actions remain visible while the settings panel scrolls. This update does not change authentication or preview-storage policy.
+[Try the quick checks](TESTING-FOR-FRIENDS.md) · [See testing results and limits](VERIFICATION.md)

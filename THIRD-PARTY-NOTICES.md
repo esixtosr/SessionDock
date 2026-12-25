@@ -6,10 +6,10 @@ Redistributed dependencies retain their upstream licenses and copyright notices.
 
 | Component | Version | Upstream license / source |
 |---|---|---|
-| .NET / Windows Desktop runtime | 10.0.13 in the self-contained app | MIT plus runtime third-party notices; [dotnet/runtime](https://github.com/dotnet/runtime), [dotnet/wpf](https://github.com/dotnet/wpf), [dotnet/winforms](https://github.com/dotnet/winforms) |
+| .NET / Windows Desktop runtime | 10.0.16 in the self-contained app | MIT plus runtime third-party notices; [dotnet/runtime](https://github.com/dotnet/runtime), [dotnet/wpf](https://github.com/dotnet/wpf), [dotnet/winforms](https://github.com/dotnet/winforms) |
 | CommunityToolkit.Mvvm | 8.4.2 | MIT; included package License.md/ThirdPartyNotices; [CommunityToolkit/dotnet](https://github.com/CommunityToolkit/dotnet) |
-| Microsoft.Data.Sqlite / Core | 10.0.13 | MIT; [dotnet/efcore](https://github.com/dotnet/efcore) |
-| SQLitePCLRaw core, provider, bundle and native library package | 2.1.13 | Apache-2.0 package license; [SQLitePCL.raw](https://github.com/ericsink/SQLitePCL.raw) |
+| Microsoft.Data.Sqlite / Core | 10.0.16 | MIT; [dotnet/efcore](https://github.com/dotnet/efcore) |
+| SQLitePCLRaw core, provider, bundle and native library package | 2.1.14 | Apache-2.0 package license; [SQLitePCL.raw](https://github.com/ericsink/SQLitePCL.raw) |
 | SQLite engine | Native library from SQLitePCLRaw.lib.e_sqlite3 | SQLite is public domain; [SQLite copyright](https://www.sqlite.org/copyright.html) |
 | Windows SDK .NET projections (Windows.SDK.NET / WinRT.Runtime) | SDK pack 10.0.19041.57 | Microsoft Windows SDK terms; [SDK license](https://aka.ms/WinSDKLicenseURL), [C#/WinRT source](https://github.com/microsoft/CsWinRT) |
 | Microsoft RDP ActiveX control | Installed Windows version | Windows component, governed by Microsoft's Windows terms; `MsTscAx.dll` is **not redistributed** |

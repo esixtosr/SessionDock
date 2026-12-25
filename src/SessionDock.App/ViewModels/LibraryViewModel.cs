@@ -11,6 +11,7 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     public string DataDirectory { get; }
     public PreviewStore Previews { get; }
     public void PreviewChanged() => Changed?.Invoke(this, EventArgs.Empty);
+    public void NotificationsChanged() => Changed?.Invoke(this, EventArgs.Empty);
     public LibrarySnapshot Snapshot { get; private set; }
     public Dictionary<Guid, SessionState> SessionStates { get; } = [];
     public List<string> Notifications { get; } = [];
@@ -42,7 +43,13 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     public IEnumerable<ConnectionProfile> Filtered()
     {
         var source = Snapshot.Connections.Where(c => !FavoritesOnly || c.Favorite);
-        if (!string.IsNullOrWhiteSpace(Query)) source = source.Where(c => new[] { c.DisplayName, c.Host, GroupName(c.GroupId), CredentialLabel(c.CredentialId) }.Any(s => s.Contains(Query.Trim(), StringComparison.CurrentCultureIgnoreCase)));
+        var query = Query.Trim();
+        if (query.Length > 0)
+        {
+            bool Matches(string text) => text.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+            source = source.Where(c => Matches(c.DisplayName) || Matches(c.Host)
+                || Matches(GroupName(c.GroupId)) || Matches(CredentialLabel(c.CredentialId)));
+        }
         var settings = Snapshot.Settings;
         IOrderedEnumerable<ConnectionProfile> ordered = settings.Sort switch
         {

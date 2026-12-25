@@ -28,9 +28,10 @@ $buildInfo = [ordered]@{
     reportLocation = 'GitHub Actions verification artifact for this source commit'
 }
 $buildInfo | ConvertTo-Json | Set-Content (Join-Path $bundle 'BUILD-INFO.json') -Encoding UTF8
-Copy-Item scripts/Install-Local.ps1,scripts/Uninstall-Local.ps1,scripts/Install.cmd -Destination $bundle -Force
+Copy-Item scripts/Install-Local.ps1,scripts/Install-Files.ps1,scripts/Uninstall-Local.ps1,scripts/Install.cmd -Destination $bundle -Force
 Copy-Item README.md,START-HERE.txt,THIRD-PARTY-NOTICES.md,CHANGELOG.md -Destination $bundle -Force
 Copy-Item docs,licenses -Destination $bundle -Recurse -Force
+& (Join-Path $PSScriptRoot 'Write-Manifest.ps1') -BundlePath $bundle
 $destination = Join-Path $root 'artifacts/release'
 New-Item $destination -ItemType Directory -Force | Out-Null
 $zip = Join-Path $destination "SessionDock-v$Version-win-x64.zip"

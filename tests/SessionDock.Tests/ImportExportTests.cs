@@ -80,9 +80,9 @@ public sealed class ProfileExportTests
     }
     [Fact] public void ImportsCannotEnableThumbnailStorageTrayOrGlobalHotkeys()
     {
-        var library = Example(); library.Settings.ScreenshotThumbnails = true; library.Settings.TrayEnabled = true; library.Settings.QuickLauncherHotkey = "Ctrl+Alt+R";
+        var library = Example(); library.Settings.ScreenshotThumbnails = true; library.Settings.TrayEnabled = true; library.Settings.NewVersionNotices = true; library.Settings.QuickLauncherHotkey = "Ctrl+Alt+R";
         var imported = ProfileExportCodec.Import(ProfileExportCodec.Export(library), true);
-        Assert.False(imported.Settings.ScreenshotThumbnails); Assert.False(imported.Settings.TrayEnabled); Assert.Empty(imported.Settings.QuickLauncherHotkey);
+        Assert.False(imported.Settings.ScreenshotThumbnails); Assert.False(imported.Settings.TrayEnabled); Assert.False(imported.Settings.NewVersionNotices); Assert.Empty(imported.Settings.QuickLauncherHotkey);
     }
     [Fact] public void RejectsFutureVersionUnexpectedSecretFieldsAndMissingReferences()
     {

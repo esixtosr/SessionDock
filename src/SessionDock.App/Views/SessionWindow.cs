@@ -4,6 +4,8 @@ using System.Windows.Threading;
 using SessionDock.Infrastructure;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Forms.Integration;
 using System.Windows.Input;
 using SessionDock.App.ViewModels;
@@ -18,7 +20,14 @@ internal sealed class SessionWindow : Window
     private readonly ConnectionProfile _profile;
     private readonly WindowsFormsHost _host = new();
     private readonly TextBlock _status = Ui.Text("Disconnected. Preparing the installed RDP control.", 13);
-    private readonly Button _connect, _disconnect, _fullscreen;
+    private readonly Button _retry, _different, _disconnect, _fullscreen;
+    private readonly GatewayProfile? _gateway;
+    private readonly TextBlock _heading = Ui.Text("Preparing connection", 24);
+    private readonly TextBlock _message = Ui.Text("", 15);
+    private readonly ScrollViewer _recovery;
+    private readonly WrapPanel _toolbar;
+    private bool _starting, _closed, _temporaryCredentials;
+    private SessionState _state = SessionState.Disconnected;
     private RdpSessionControl? _control;
     private bool _fullScreen, _closeWithoutPrompt, _fullScreenTransition;
     private WindowState _savedWindowState;
@@ -30,63 +39,193 @@ internal sealed class SessionWindow : Window
     private int _captureGeneration;
     private string _previewStatus = "Previews are off.";
     private string _lastStatusMessage = "";
+    private string _controlVersion = "Not started";
     private bool _previewWarningShown;
-    public SessionWindow(LibraryViewModel vm, ConnectionProfile profile)
+    public SessionWindow(LibraryViewModel vm, ConnectionProfile profile, bool promptForPcCredentials = false)
     {
-        _vm = vm; _profile = profile.DeepClone(); Title = $"{profile.DisplayName} — SessionDock"; Width = 1100; Height = 750; MinWidth = 600; MinHeight = 380; Ui.FitToWorkArea(this);
-        var root = new DockPanel(); var toolbar = new WrapPanel { Margin = new Thickness(5) }; DockPanel.SetDock(toolbar, Dock.Top);
-        _connect = Ui.Button("Connect / reconnect", StartConnection); _disconnect = Ui.Button("Disconnect", () => Ui.Safe(this, DisconnectWithPreview)); _fullscreen = Ui.Button("Full screen", () => Ui.Safe(this, () => RequestFullScreen(!_fullScreen)));
-        _disconnect.IsEnabled = false; _fullscreen.IsEnabled = false;
-        toolbar.Children.Add(_connect); toolbar.Children.Add(_disconnect); toolbar.Children.Add(_fullscreen);
-        toolbar.Children.Add(Ui.Button("Remote security keys…", () => MessageBox.Show(this, "Focus the remote desktop and press Ctrl+Alt+End to open its Windows security screen. Automated key injection is unavailable.", "Remote security keys")));
-        toolbar.Children.Add(Ui.Button("Connection details", Details)); root.Children.Add(toolbar);
-        var statusPanel = new StackPanel { Margin = new Thickness(12, 4, 12, 8) }; statusPanel.Children.Add(_status); _status.ToolTip = "Open Connection details for host-policy limits and diagnostics."; DockPanel.SetDock(statusPanel, Dock.Bottom); root.Children.Add(statusPanel); root.Children.Add(_host); Content = root;
+        _vm = vm;
+        _profile = profile.DeepClone();
+        if (vm.Snapshot.Gateways.FirstOrDefault(g => g.Id == profile.GatewayId) is { } gateway) _gateway = gateway with { };
+        Title = $"{profile.DisplayName} — SessionDock";
+        Width = 1100; Height = 750; MinWidth = 600; MinHeight = 380;
+        Ui.FitToWorkArea(this);
+
+        var root = new DockPanel();
+        _toolbar = new WrapPanel { Margin = new Thickness(5) };
+        DockPanel.SetDock(_toolbar, Dock.Top);
+        _disconnect = Ui.Button("Disconnect", DisconnectWithPreview);
+        _fullscreen = Ui.Button("Full screen", () => RequestFullScreen(!_fullScreen));
+        _toolbar.Children.Add(_disconnect);
+        _toolbar.Children.Add(_fullscreen);
+        _toolbar.Children.Add(Ui.Button("Remote security keys…", () => MessageBox.Show(this, "Focus the remote desktop and press Ctrl+Alt+End to open its Windows security screen.", "Remote security keys")));
+        _toolbar.Children.Add(Ui.Button("Connection details", Details));
+        root.Children.Add(_toolbar);
+        _status.Margin = new Thickness(12, 4, 12, 8);
+        DockPanel.SetDock(_status, Dock.Bottom);
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        root.Children.Add(_status);
+
+        var panel = Ui.Stack(24);
+        panel.MaxWidth = 550;
+        panel.VerticalAlignment = VerticalAlignment.Center;
+        panel.Children.Add(Ui.Text(profile.Endpoint, 14, "AccentBrush"));
+        panel.Children.Add(_heading);
+        panel.Children.Add(_message);
+        var actions = new WrapPanel { Margin = new Thickness(-3, 12, 0, 8) };
+        _retry = Ui.Button("Retry", () => StartConnection(false));
+        _retry.SetResourceReference(BackgroundProperty, "AccentSurfaceBrush");
+        _different = Ui.Button("Use different credentials", UseDifferentCredentials);
+        actions.Children.Add(_retry);
+        actions.Children.Add(_different);
+        actions.Children.Add(Ui.Button("Connection details", Details));
+        panel.Children.Add(actions);
+        Ui.Note(panel, profile.CredentialId.HasValue
+            ? "Retry uses the saved PC account. Different credentials apply only to this connection."
+            : "Enter your account for this connection only. Your saved PC stays unchanged.");
+        if (_gateway is not null) Ui.Note(panel, "Your RD Gateway keeps its own sign-in settings.");
+        _recovery = Ui.Scroll(panel);
+        _recovery.VerticalContentAlignment = VerticalAlignment.Center;
+        var body = new Grid();
+        body.Children.Add(_host);
+        body.Children.Add(_recovery);
+        root.Children.Add(body);
+        Content = root;
+        ShowRemote(false);
+
         _previewTimer.Tick += async (_, _) => await CapturePreviewAsync();
         _vm.Changed += OnLibraryChanged;
-        Loaded += (_, _) => Initialize(); Closing += OnClosing; Closed += (_, _) =>
+        ContentRendered += OnFirstRender;
+        void OnFirstRender(object? sender, EventArgs args)
         {
-            StopPreviewCapture(); _vm.Changed -= OnLibraryChanged; ForgetPreview();
-            if (_control is not null) _control.StateChanged -= OnStateChanged;
-            try { _host.Child = null; } catch (Exception) { }
-            try { _control?.Dispose(); } catch (Exception) { }
-            try { _host.Dispose(); } catch (Exception) { }
+            ContentRendered -= OnFirstRender;
+            StartConnection(promptForPcCredentials);
+        }
+        Closing += OnClosing;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _vm.Changed -= OnLibraryChanged;
+            StopPreviewCapture();
+            ForgetPreview();
+            try { ReleaseControl(); }
+            catch (Exception) { /* The parent can release ActiveX first during shutdown. */ }
+            try { _host.Dispose(); }
+            catch (Exception) { /* Complete window shutdown if the native host is already gone. */ }
         };
-        _host.SizeChanged += (_, _) => ResizeRemote(); DpiChanged += (_, _) => ResizeRemote();
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Home && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Alt)) { _fullscreen.Focus(); e.Handled = true; } else if (e.Key == Key.F11 && Keyboard.Modifiers == ModifierKeys.Control) { RequestFullScreen(!_fullScreen); e.Handled = true; } };
+        _host.SizeChanged += (_, _) => ResizeRemote();
+        DpiChanged += (_, _) => ResizeRemote();
+        PreviewKeyDown += (_, e) =>
+        {
+            if (_control is null) return;
+            if (e.Key == Key.Home && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Alt)) { _disconnect.Focus(); e.Handled = true; }
+            else if (e.Key == Key.F11 && Keyboard.Modifiers == ModifierKeys.Control) { RequestFullScreen(!_fullScreen); e.Handled = true; }
+        };
     }
-    private void Initialize()
+
+    private void ShowRemote(bool visible)
     {
+        _host.Visibility = _toolbar.Visibility = _status.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        _recovery.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ReleaseControl()
+    {
+        var control = _control;
+        _control = null;
+        if (control is null) return;
+        control.StateChanged -= OnStateChanged;
+        try { _host.Child = null; }
+        finally { control.Dispose(); }
+    }
+
+    public void UseDifferentCredentials()
+    {
+        if (_different.IsEnabled) StartConnection(true);
+    }
+
+    private void StartConnection(bool promptForPcCredentials)
+    {
+        if (_starting || _closed || _control is not null) return;
+        _starting = true;
         try
         {
-            _control = new RdpSessionControl(); ((ISupportInitialize)_control).BeginInit(); _host.Child = _control; ((ISupportInitialize)_control).EndInit();
-            _control.StateChanged += OnStateChanged; _control.FullScreenRequested += (_, _) => RequestFullScreen(true); _control.LeaveFullScreenRequested += (_, _) => RequestFullScreen(false); _control.MinimizeRequested += (_, _) => WindowState = WindowState.Minimized; _control.FocusReleased += (_, _) => _fullscreen.Focus();
-            StartConnection();
-        }
-        catch (Exception ex) { _status.Text = "RDP control activation failed: " + ex.Message; _vm.SetSessionState(_profile.Id, SessionState.Failed, "The installed Remote Desktop control could not be activated."); }
-    }
-    private void StartConnection()
-    {
-        if (_control is null) { _status.Text = "RDP control unavailable. Close this window and run the Windows engine probe."; return; }
-        if (_control.State is not (SessionState.Disconnected or SessionState.Failed)) { MessageBox.Show(this, "Disconnect the current session before connecting again."); return; }
-        try
-        {
-            using var credentials = ResolveCredentials(_profile.CredentialId, "Destination PC credentials"); if (credentials is null) { _status.Text = "Connection cancelled before authentication."; return; }
-            GatewayProfile? gateway = null; SessionCredentials? gatewayCredentials = null;
-            try
+            if (!CheckDestination()) return;
+            using var credentials = promptForPcCredentials
+                ? ResolveCredentials(null, "Use different credentials")
+                : ResolveCredentials(_profile.CredentialId, "Destination PC credentials");
+            if (credentials is null)
             {
-                if (_profile.GatewayId is { } id)
-                {
-                    gateway = _vm.Snapshot.Gateways.FirstOrDefault(g => g.Id == id) ?? throw new InvalidOperationException("This profile's gateway no longer exists. Edit the PC before connecting.");
-                    gatewayCredentials = ResolveCredentials(gateway.CredentialId, "RD Gateway credentials"); if (gatewayCredentials is null) { _status.Text = "Gateway authentication cancelled. No connection started."; return; }
-                }
-                StopPreviewCapture(); ForgetPreview();
-                _control.AuthenticationDialogParentWindow = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-                _control.Connect(_profile, credentials, gateway, gatewayCredentials);
+                ShowRecovery(SessionState.Disconnected, "Connection cancelled", "No sign-in was attempted.");
+                return;
             }
-            finally { gatewayCredentials?.Dispose(); }
+            if (!CheckDestination()) return;
+            using var gatewayCredentials = _gateway is null ? null : ResolveCredentials(_gateway.CredentialId, "RD Gateway credentials");
+            if (_gateway is not null && gatewayCredentials is null)
+            {
+                ShowRecovery(SessionState.Disconnected, "Connection cancelled", "Gateway sign-in was cancelled. No connection was started.");
+                return;
+            }
+            if (!CheckDestination()) return;
+            _temporaryCredentials = promptForPcCredentials;
+            ShowRemote(true);
+            _host.UpdateLayout();
+            var control = _control = new RdpSessionControl();
+            ((ISupportInitialize)control).BeginInit();
+            _host.Child = control;
+            ((ISupportInitialize)control).EndInit();
+            _controlVersion = control.ControlVersion;
+            control.StateChanged += OnStateChanged;
+            control.FullScreenRequested += (_, _) => { if (_control == control) RequestFullScreen(true); };
+            control.LeaveFullScreenRequested += (_, _) => { if (_control == control) RequestFullScreen(false); };
+            control.MinimizeRequested += (_, _) => { if (_control == control) WindowState = WindowState.Minimized; };
+            control.FocusReleased += (_, _) => { if (_control == control) _disconnect.Focus(); };
+            control.AuthenticationDialogParentWindow = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            control.Connect(_profile, credentials, _gateway, gatewayCredentials);
         }
-        catch (Exception ex) { _status.Text = ex.Message; _vm.SetSessionState(_profile.Id, SessionState.Failed, "The connection could not be started. See its session window for details."); }
+        catch (Exception ex)
+        {
+            var message = ex switch
+            {
+                Win32Exception or System.IO.InvalidDataException when _control is null => "Windows could not load the saved account. Check Credential Manager or use different credentials for this PC.",
+                NotSupportedException => ex.Message,
+                _ => $"Windows could not start Remote Desktop (0x{ex.HResult:X8}). Check the PC settings and try again."
+            };
+            ShowRecovery(SessionState.Failed, "Couldn’t start the connection", message, code: ex.HResult);
+        }
+        finally { _starting = false; }
     }
+
+    private bool CheckDestination()
+    {
+        if (_closed) return false;
+        if (SessionRecovery.MatchesDestination(_profile, _gateway, _vm.Snapshot)) return true;
+        ShowRecovery(SessionState.Failed, "Saved PC changed", "Close this window and open the PC from the library to use its current settings.", false);
+        return false;
+    }
+
+    private void ShowRecovery(SessionState state, string title, string message, bool canRetry = true, int? code = null)
+    {
+        if (_closed) return;
+        StopPreviewCapture();
+        SavePreview();
+        SetFullScreen(false);
+        try { ReleaseControl(); }
+        catch (Exception)
+        {
+            canRetry = false;
+            message += " Windows could not release the previous session. Close this window before trying again.";
+        }
+        _heading.Text = title;
+        _message.Text = message;
+        _lastStatusMessage = message + (code is { } value ? $" (code {value})" : "");
+        _retry.IsEnabled = _different.IsEnabled = canRetry;
+        _state = state;
+        ShowRemote(false);
+        _vm.SetSessionState(_profile.Id, state, message, code);
+        AutomationProperties.SetHelpText(_retry, $"{title}. {message}");
+        if (IsActive && canRetry) _retry.Focus();
+    }
+
     private SessionCredentials? ResolveCredentials(Guid? id, string title)
     {
         var metadata = _vm.Snapshot.Credentials.FirstOrDefault(c => c.Id == id);
@@ -99,24 +238,54 @@ internal sealed class SessionWindow : Window
     }
     private void OnStateChanged(object? sender, RdpStateChangedEventArgs e)
     {
-        _lastStatusMessage = e.Message;
+        if (_closed || sender != _control) return;
+        if (e.State is SessionState.Disconnected or SessionState.Failed)
+        {
+            // Retire the ActiveX instance after the native callback returns, before offering another attempt.
+            var heading = e.State == SessionState.Failed ? "Connection ended" :
+                _state == SessionState.Disconnecting ? "Disconnected" : "Session ended";
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (sender == _control) ShowRecovery(e.State, heading, e.Message, code: e.Code);
+            });
+            return;
+        }
+        _state = e.State;
+        _lastStatusMessage = e.Message + (e.Code is { } value ? $" (code {value})" : "");
         _status.ToolTip = e.Message;
-        if (e.State == SessionState.Connected && _vm.Snapshot.Settings.ScreenshotThumbnails) StartPreviewCapture();
+        if (e.State == SessionState.Connected) StartPreviewCapture();
         else StopPreviewCapture();
-        if (e.State is SessionState.Disconnected or SessionState.Failed) SavePreview();
-        _status.Text = e.State == SessionState.Connected && e.Message == "Signed in. Requested features may be restricted by remote host policy." ? "Connected · Host policies may limit features." : $"{e.State}: {e.Message}" + (e.Code is { } code ? $" (code {code})" : ""); _vm.SetSessionState(_profile.Id, e.State, e.Message, e.Code);
-        _connect.IsEnabled = e.State is SessionState.Disconnected or SessionState.Failed; _disconnect.IsEnabled = e.State is SessionState.Connecting or SessionState.Authenticating or SessionState.Connected or SessionState.Reconnecting; _fullscreen.IsEnabled = e.State == SessionState.Connected && _control?.CanFullScreen == true;
-        _fullscreen.ToolTip = _fullscreen.IsEnabled ? "Full screen; Ctrl+Alt+Break toggles via the native control" : "Requires a validated Windows-generated interop wrapper; use the resizable window";
+        _status.Text = e.State == SessionState.Connected && e.Message == "Signed in. Requested features may be restricted by remote host policy."
+            ? "Connected · Host policies may limit features."
+            : _lastStatusMessage;
+        _vm.SetSessionState(_profile.Id, e.State, e.Message, e.Code);
+        _disconnect.IsEnabled = e.State != SessionState.Disconnecting;
+        _disconnect.Content = e.State switch
+        {
+            SessionState.Reconnecting => "Cancel reconnect",
+            SessionState.Connecting or SessionState.Authenticating => "Cancel connection",
+            _ => "Disconnect"
+        };
+        AutomationProperties.SetName(_disconnect, (string)_disconnect.Content);
+        _fullscreen.IsEnabled = e.State == SessionState.Connected && _control?.CanFullScreen == true;
+        _fullscreen.ToolTip = _fullscreen.IsEnabled ? "Ctrl+Alt+Break toggles full screen" : "Full screen is unavailable for this connection.";
         if (e.State == SessionState.Connected) { _control?.Focus(); ResizeRemote(); }
-        if (e.State is SessionState.Disconnected or SessionState.Failed) SetFullScreen(false);
     }
     private void OnLibraryChanged(object? sender, EventArgs e)
     {
         if (!_vm.Snapshot.Settings.ScreenshotThumbnails) { StopPreviewCapture(); ForgetPreview(); _previewStatus = "Previews are off."; }
         else if (_control?.State == SessionState.Connected) StartPreviewCapture();
     }
+    private bool CaptureEnabled => _vm.Snapshot.Settings.ScreenshotThumbnails && !_profile.Display.UseAllMonitors && !_temporaryCredentials;
     private void StartPreviewCapture()
     {
+        if (!CaptureEnabled)
+        {
+            _previewStatus = !_vm.Snapshot.Settings.ScreenshotThumbnails ? "Previews are off."
+                : _temporaryCredentials ? "Previews are skipped when using different credentials."
+                : "Previews are unavailable for sessions using all monitors.";
+            return;
+        }
         if (_windowCapture is null)
         {
             try
@@ -139,7 +308,7 @@ internal sealed class SessionWindow : Window
     }
     private async System.Threading.Tasks.Task CapturePreviewAsync()
     {
-        if (_captureBusy || !_vm.Snapshot.Settings.ScreenshotThumbnails || _control?.State != SessionState.Connected || WindowState == WindowState.Minimized) return;
+        if (_captureBusy || !CaptureEnabled || _control?.State != SessionState.Connected || WindowState == WindowState.Minimized) return;
         _captureBusy = true;
         int generation = _captureGeneration;
         byte[]? png = null;
@@ -169,7 +338,7 @@ internal sealed class SessionWindow : Window
         if (_lastPreview is null) return;
         try
         {
-            if (_vm.Snapshot.Settings.ScreenshotThumbnails && _vm.Snapshot.Connections.Any(p => p.Id == _profile.Id))
+            if (CaptureEnabled && SessionRecovery.MatchesDestination(_profile, _gateway, _vm.Snapshot))
             { _vm.Previews.Save(_profile.Id, _lastPreview); _previewStatus = "Last-session preview saved."; _vm.PreviewChanged(); }
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or Win32Exception or ArgumentException)
@@ -181,16 +350,23 @@ internal sealed class SessionWindow : Window
     private void DisconnectWithPreview()
     {
         // A synchronous final native redraw may work; otherwise retain the last compositor sample.
-        if (_lastPreview is null && _vm.Snapshot.Settings.ScreenshotThumbnails && _control?.State == SessionState.Connected && WindowState != WindowState.Minimized)
+        if (_lastPreview is null && CaptureEnabled && _control?.State == SessionState.Connected && WindowState != WindowState.Minimized)
         {
             var png = RdpPreviewCapture.TryCapture(_control);
             if (png is not null) { ForgetPreview(); _lastPreview = new(DateTimeOffset.UtcNow, png); }
         }
-        StopPreviewCapture(); SavePreview(); _control?.Disconnect();
+        StopPreviewCapture();
+        SavePreview();
+        if (_control is not { } active || _state == SessionState.Disconnecting) return;
+        var prior = _state;
+        active.Disconnect();
+        // A cancelled handshake may never produce OnDisconnected. Disposing the host ends that attempt.
+        if (prior is SessionState.Connecting or SessionState.Authenticating or SessionState.Reconnecting)
+            ShowRecovery(SessionState.Disconnected, "Connection cancelled", "Automatic retries have stopped. No sign-out was requested.");
     }
     private void ResizeRemote()
     {
-        if (_control is null || !_profile.Display.DynamicResolution) return;
+        if (_control is null || _profile.Display.UseAllMonitors || !_profile.Display.DynamicResolution) return;
         var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(_host);
         _control.ResizeRemote((int)Math.Clamp(_host.ActualWidth * dpi.DpiScaleX, 200, 8192), (int)Math.Clamp(_host.ActualHeight * dpi.DpiScaleY, 200, 8192));
     }
@@ -204,6 +380,10 @@ internal sealed class SessionWindow : Window
     private void SetFullScreen(bool full)
     {
         if (_fullScreen == full) return;
+        _fullScreen = full;
+        _fullscreen.Content = full ? "Exit full screen" : "Full screen";
+        AutomationProperties.SetName(_fullscreen, (string)_fullscreen.Content);
+        if (_profile.Display.UseAllMonitors) return;
         if (full)
         {
             _savedWindowState = WindowState; _savedBounds = new Rect(Left, Top, Width, Height); WindowState = WindowState.Normal; WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; WindowState = WindowState.Maximized;
@@ -212,12 +392,11 @@ internal sealed class SessionWindow : Window
         {
             WindowState = WindowState.Normal; WindowStyle = WindowStyle.SingleBorderWindow; ResizeMode = ResizeMode.CanResize; Left = _savedBounds.Left; Top = _savedBounds.Top; Width = _savedBounds.Width; Height = _savedBounds.Height; WindowState = _savedWindowState;
         }
-        _fullScreen = full; _fullscreen.Content = full ? "Exit full screen" : "Full screen";
     }
     private void Details()
     {
         var limitations = _control?.Limitations ?? [];
-        MessageBox.Show(this, $"Endpoint: {_profile.Endpoint}\nServer certificate authentication: {_profile.CertificatePolicy}\nControl version: {_control?.ControlVersion ?? "Unavailable"}\nState: {_control?.State.ToString() ?? "Disconnected"}\nLast status: {_lastStatusMessage}\nPreview capture: {_previewStatus}\n\nConnected is shown only after the native control reports completed logon. Device redirection is requested, not remotely verified.\n\n" + string.Join("\n\n", limitations), "Connection details");
+        MessageBox.Show(this, $"Endpoint: {_profile.Endpoint}\nServer certificate authentication: {_profile.CertificatePolicy}\nControl version: {_controlVersion}\nState: {_state}\nLast status: {_lastStatusMessage}\nPreview capture: {_previewStatus}\n\nConnected is shown only after the native control reports completed logon. Device redirection depends on remote policy.\n\n" + string.Join("\n\n", limitations), "Connection details");
     }
     private void OnClosing(object? sender, CancelEventArgs e)
     {

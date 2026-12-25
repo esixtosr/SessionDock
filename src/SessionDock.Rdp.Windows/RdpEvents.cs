@@ -56,5 +56,5 @@ public sealed class RdpEventSink(RdpSessionControl owner) : IRdpControlEvents
     public void OnLogonError(int code) => owner.HandleLogonError(code);
     public void OnFocusReleased(int direction) => owner.HandleFocusReleased();
     public void OnAutoReconnected() => owner.HandleAutoReconnected();
-    public void OnAutoReconnecting2(int reason, bool networkAvailable, int attemptCount, int maxAttemptCount) => owner.HandleAutoReconnect(attemptCount);
+    public void OnAutoReconnecting2(int reason, bool networkAvailable, int attemptCount, int maxAttemptCount) => owner.HandleAutoReconnect(attemptCount, networkAvailable);
 }

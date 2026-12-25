@@ -1,34 +1,97 @@
+#requires -Version 5.1
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'This installer requires Windows.' }
-if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'This preview targets Windows x64. ARM64 compatibility is unverified.' }
-$source = $PSScriptRoot
-if (-not (Test-Path (Join-Path $source 'SessionDock.exe'))) { throw 'Run Install.cmd from the extracted published Windows bundle, next to SessionDock.exe.' }
-$productVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $source 'SessionDock.dll')).ProductVersion
-$version = ($productVersion -split '\+')[0]
-if ($version -notmatch '^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?$') { throw 'The bundle is missing a valid app version. Extract a complete Windows download.' }
-Write-Host "Installing SessionDock $version..."
-$destination = Join-Path $env:LOCALAPPDATA 'Programs\SessionDock'
-if ([IO.Path]::GetFullPath($source).TrimEnd('\') -eq [IO.Path]::GetFullPath($destination).TrimEnd('\')) { throw 'Extract the new bundle to a separate folder before installing or upgrading.' }
-if (Get-Process -Name 'SessionDock' -ErrorAction SilentlyContinue) { throw 'Exit SessionDock, including its tray icon and session windows, then run the installer again.' }
-New-Item $destination -ItemType Directory -Force | Out-Null
-Get-ChildItem $source | Copy-Item -Destination $destination -Recurse -Force
-$programs = [Environment]::GetFolderPath('Programs')
-$shell = New-Object -ComObject WScript.Shell
-$shortcut = $shell.CreateShortcut((Join-Path $programs 'SessionDock.lnk'))
-$shortcut.TargetPath = Join-Path $destination 'SessionDock.exe'
-$shortcut.WorkingDirectory = $destination
-$shortcut.Description = 'SessionDock — saved PC connections (preview)'
-$shortcut.Save()
-$uninstall = Join-Path $destination 'Uninstall-Local.ps1'
-$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SessionDock'
-New-Item $key -Force | Out-Null
-New-ItemProperty $key -Name DisplayName -Value 'SessionDock Preview' -PropertyType String -Force | Out-Null
-New-ItemProperty $key -Name DisplayVersion -Value $version -PropertyType String -Force | Out-Null
-New-ItemProperty $key -Name Publisher -Value 'SessionDock contributors' -PropertyType String -Force | Out-Null
-New-ItemProperty $key -Name InstallLocation -Value $destination -PropertyType String -Force | Out-Null
-New-ItemProperty $key -Name UninstallString -Value ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $uninstall + '"') -PropertyType String -Force | Out-Null
-New-ItemProperty $key -Name NoModify -Value 1 -PropertyType DWord -Force | Out-Null
-New-ItemProperty $key -Name NoRepair -Value 1 -PropertyType DWord -Force | Out-Null
-Write-Host "SessionDock $version installed for this Windows account. Open it from Start and check Settings > About. No startup task, firewall rule or certificate trust was added."
+if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'Use 64-bit Windows on an x64 PC for this preview.' }
+. (Join-Path $PSScriptRoot 'Install-Files.ps1')
+$source = [IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\')
+if (($source + '\').StartsWith(($destination + '\'), [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Extract the new bundle to a separate folder before installing or upgrading.'
+}
+if (-not [IO.File]::Exists("$source\FILES.sha256")) { throw 'Extract the complete Windows ZIP before running Install.cmd.' }
+
+$setupLock = Enter-SessionDockSetup
+$id = [Guid]::NewGuid().ToString('N')
+$staging = "$destination.staging-$id"
+$previous = "$destination.previous-$id"
+$newLink = "$shortcutPath.$id.lnk"
+$oldLink = "$shortcutPath.$id.bak"
+try {
+    Assert-SessionDockInstall
+    [void][IO.Directory]::CreateDirectory($staging)
+    [IO.File]::Copy("$source\FILES.sha256", "$staging\FILES.sha256")
+    $files = Read-SessionDockFiles $staging
+    Write-Host 'Checking and preparing the Windows download...'
+    foreach ($name in $files.Keys) {
+        $target = Join-Path $staging $name
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+        [IO.File]::Copy((Join-Path $source $name), $target)
+        if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $files[$name]) {
+            throw "File verification failed for $name. Extract a fresh copy of the Windows ZIP."
+        }
+    }
+    $version = ([Diagnostics.FileVersionInfo]::GetVersionInfo("$staging\SessionDock.dll").ProductVersion -split '\+')[0]
+    if ($version -notmatch '^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?$') { throw 'The bundle is missing a valid app version.' }
+    Write-Host "Installing SessionDock $version..."
+    $shell = New-Object -ComObject WScript.Shell
+    $shortcut = $shell.CreateShortcut($newLink)
+    $shortcut.TargetPath = Join-Path $destination 'SessionDock.exe'
+    $shortcut.WorkingDirectory = $destination
+    $shortcut.Description = 'SessionDock - saved PC connections'
+    $shortcut.Save()
+
+    $registration = @{
+        DisplayName = 'SessionDock Preview'
+        DisplayVersion = $version
+        Publisher = 'SessionDock contributors'
+        InstallLocation = $destination
+        UninstallString = ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $destination + '\Uninstall-Local.ps1"')
+        NoModify = 1
+        NoRepair = 1
+    }
+    $priorRegistration = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
+    $swapped = $false
+    $linked = $false
+    $registering = $false
+    if (Get-Process -Name 'SessionDock' -ErrorAction SilentlyContinue) { throw 'Exit SessionDock before updating.' }
+    # Same-volume renames leave the previous install available until registration completes.
+    try {
+        if ([IO.Directory]::Exists($destination)) { [IO.Directory]::Move($destination, $previous) }
+        [IO.Directory]::Move($staging, $destination)
+        $swapped = $true
+        if ([IO.File]::Exists($shortcutPath)) { [IO.File]::Move($shortcutPath, $oldLink) }
+        [IO.File]::Move($newLink, $shortcutPath)
+        $linked = $true
+        $registering = $true
+        if (-not $priorRegistration) { New-Item -Path $key -Force | Out-Null }
+        foreach ($name in $registration.Keys) {
+            Set-ItemProperty -LiteralPath $key -Name $name -Value $registration[$name]
+        }
+    } catch {
+        $failure = $_
+        if ($swapped) { [IO.Directory]::Move($destination, $staging) }
+        if ([IO.Directory]::Exists($previous)) { [IO.Directory]::Move($previous, $destination) }
+        if ($linked) { [IO.File]::Delete($shortcutPath) }
+        if ([IO.File]::Exists($oldLink)) { [IO.File]::Move($oldLink, $shortcutPath) }
+        if ($registering) {
+            if ($priorRegistration) {
+                foreach ($name in $registration.Keys) {
+                    if ($null -ne $priorRegistration.$name) { Set-ItemProperty -LiteralPath $key -Name $name -Value $priorRegistration.$name }
+                    else { Remove-ItemProperty -LiteralPath $key -Name $name -ErrorAction SilentlyContinue }
+                }
+            } elseif (Test-Path -LiteralPath $key) { Remove-Item -LiteralPath $key }
+        }
+        throw "Installation did not complete. The previous state was restored. $($failure.Exception.Message)"
+    }
+    if ([IO.Directory]::Exists($previous)) {
+        try { Remove-SessionDockFiles $previous }
+        catch { Write-Warning "Review remaining files in $previous. $($_.Exception.Message)" }
+    }
+    if ([IO.File]::Exists($oldLink)) { Remove-Item -LiteralPath $oldLink -Force -ErrorAction Continue }
+    Write-Host "SessionDock $version is installed. Open it from Start and check Settings > About. Saved PCs and credentials are retained."
+} finally {
+    if ([IO.Directory]::Exists($staging)) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction Continue }
+    if ([IO.File]::Exists($newLink)) { Remove-Item -LiteralPath $newLink -Force -ErrorAction Continue }
+    $setupLock.Dispose()
+}

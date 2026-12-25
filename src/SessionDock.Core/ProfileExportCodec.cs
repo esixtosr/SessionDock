@@ -44,6 +44,7 @@ public static class ProfileExportCodec
                 if (gateway.CredentialId is { } id) gateway.CredentialId = credentialIds[id];
             library.Settings.ScreenshotThumbnails = false;
             library.Settings.TrayEnabled = false;
+            library.Settings.NewVersionNotices = false;
             library.Settings.QuickLauncherHotkey = "";
             if (!approveRedirection)
             {

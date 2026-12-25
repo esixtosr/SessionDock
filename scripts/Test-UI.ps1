@@ -9,6 +9,7 @@ if (-not $Executable) { $Executable = Join-Path $root 'artifacts\SessionDock-win
 if (-not (Test-Path $Executable)) { throw 'Build the application first or provide -Executable with the full path to SessionDock.exe.' }
 $testData = Join-Path ([IO.Path]::GetTempPath()) ('SessionDock-UiTest-' + [Guid]::NewGuid().ToString('N'))
 $script:process = $null
+$script:testingSignIn = $false
 $report = [ordered]@{ schemaVersion=1; utc=[DateTime]::UtcNow.ToString('O'); os=[Environment]::OSVersion.Version.ToString(); tests=@(); realLogin='Not tested'; networkAccess=$false; screenshotsRequested=[bool]$CaptureScreenshots; screenshots=@(); screenshotWarnings=@() }
 function Find-Element([System.Windows.Automation.AutomationElement]$Parent, [string]$Name, [System.Windows.Automation.ControlType]$Type) {
     $conditions = [System.Windows.Automation.AndCondition]::new(
@@ -30,6 +31,32 @@ function Wait-Window([string]$Title) {
         Start-Sleep -Milliseconds 150
     } while ([DateTime]::UtcNow -lt $deadline)
     throw "Timed out waiting for '$Title'."
+}
+function Wait-Element($Parent, [string]$Name, [System.Windows.Automation.ControlType]$Type) {
+    $deadline = [DateTime]::UtcNow.AddSeconds(6)
+    do {
+        $element = Find-Element $Parent $Name $Type
+        if ($element -and $element.Current.IsEnabled -and -not $element.Current.IsOffscreen) { return $element }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Timed out waiting for '$Name' to be visible and enabled."
+}
+function Invoke-ConnectionMenuItem([string]$Name) {
+    # WPF popups can be siblings of the main window in the automation tree.
+    $condition = [System.Windows.Automation.AndCondition]::new([System.Windows.Automation.Condition[]]@(
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$script:process.Id),
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, $Name),
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)))
+    $deadline = [DateTime]::UtcNow.AddSeconds(6)
+    do {
+        $action = [System.Windows.Automation.AutomationElement]::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        if ($action) {
+            $action.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            return
+        }
+        Start-Sleep -Milliseconds 100
+    } while ([DateTime]::UtcNow -lt $deadline)
+    throw "Missing connection action '$Name'."
 }
 function Invoke-Button($Window,[string]$Name) {
     $button = Find-Element $Window $Name ([System.Windows.Automation.ControlType]::Button)
@@ -68,12 +95,13 @@ function Select-SettingsPage($Window, [string]$Name) {
     throw "Settings category '$Name' did not finish loading."
 }
 function Save-AppScreenshot([System.Windows.Automation.AutomationElement]$Window, [string]$Name) {
-    if (-not $CaptureScreenshots) { return }
+    if (-not $CaptureScreenshots -or $script:testingSignIn) { return }
     $bitmap = $null
     $graphics = $null
     $previousDpi = [IntPtr]::Zero
     try {
-        if ($Name -notin @('library', 'settings', 'about', 'editor', 'light', 'failure')) { throw 'Only known isolated-test windows may be captured.' }
+        if ($Name -notin @('library', 'settings', 'about', 'editor', 'light', 'list', 'failure')) { throw 'Only known isolated-test windows may be captured.' }
+        if ($Window.Current.Name -notin @('SessionDock', 'SessionDock Settings', 'Add PC')) { throw 'Screenshot skipped outside library, editor and settings.' }
         if ($Window.Current.ProcessId -ne $script:process.Id) { throw 'The capture window does not belong to the isolated test application.' }
         Add-Type -AssemblyName System.Drawing
         if (-not ('SessionDock.UiSmokeCapture' -as [type])) {
@@ -92,6 +120,13 @@ namespace SessionDock {
         [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
         [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
         [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+        [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out Rect value, int size);
+        public static Rect FrameBounds(IntPtr hwnd) {
+            Rect rect;
+            if (DwmGetWindowAttribute(hwnd, 9, out rect, Marshal.SizeOf(typeof(Rect))) != 0)
+                throw new InvalidOperationException("Visible window bounds are unavailable.");
+            return rect;
+        }
         [DllImport("dwmapi.dll")] public static extern int DwmFlush();
         // GW_HWNDPREV walks windows above the target in stacking order. Refuse
         // overlapping visible windows, and bound traversal if the desktop changes.
@@ -124,26 +159,23 @@ namespace SessionDock {
         if ([SessionDock.UiSmokeCapture]::GetForegroundWindow() -ne $handle -or -not [SessionDock.UiSmokeCapture]::IsWindowVisible($handle) -or [SessionDock.UiSmokeCapture]::IsIconic($handle)) {
             throw 'The app window could not be made visible and foreground; no image was captured.'
         }
-        # UI Automation bounds are screen pixels. Temporarily use physical-pixel
-        # metrics for this thread so scaling cannot widen the capture to desktop.
+        # DWM extended frame bounds omit the invisible resize margins around WPF windows.
         $previousDpi = [SessionDock.UiSmokeCapture]::SetThreadDpiAwarenessContext([IntPtr](-4))
         if ($previousDpi -eq [IntPtr]::Zero) { throw 'Physical-pixel capture context is unavailable.' }
         Start-Sleep -Milliseconds 150
         [void][SessionDock.UiSmokeCapture]::DwmFlush()
-        $bounds = $Window.Current.BoundingRectangle
-        if ($bounds.IsEmpty -or [double]::IsNaN($bounds.Width) -or [double]::IsInfinity($bounds.Width) -or $bounds.Width -le 0 -or $bounds.Height -le 0) {
+        $bounds = [SessionDock.UiSmokeCapture]::FrameBounds($handle)
+        if ($bounds.Left -ge $bounds.Right -or $bounds.Top -ge $bounds.Bottom) {
             throw 'The app window has no valid visible bounds.'
         }
         $virtualLeft = [SessionDock.UiSmokeCapture]::GetSystemMetrics(76)
         $virtualTop = [SessionDock.UiSmokeCapture]::GetSystemMetrics(77)
         $virtualRight = $virtualLeft + [SessionDock.UiSmokeCapture]::GetSystemMetrics(78)
         $virtualBottom = $virtualTop + [SessionDock.UiSmokeCapture]::GetSystemMetrics(79)
-        # Round inward and intersect the virtual screen: never include pixels
-        # outside the tested app window, even if a window is partly off-screen.
-        $left = [int][Math]::Max([Math]::Ceiling($bounds.Left), $virtualLeft)
-        $top = [int][Math]::Max([Math]::Ceiling($bounds.Top), $virtualTop)
-        $right = [int][Math]::Min([Math]::Floor($bounds.Right), $virtualRight)
-        $bottom = [int][Math]::Min([Math]::Floor($bounds.Bottom), $virtualBottom)
+        $left = [Math]::Max($bounds.Left, $virtualLeft)
+        $top = [Math]::Max($bounds.Top, $virtualTop)
+        $right = [Math]::Min($bounds.Right, $virtualRight)
+        $bottom = [Math]::Min($bounds.Bottom, $virtualBottom)
         $width = $right - $left
         $height = $bottom - $top
         if ($width -le 0 -or $height -le 0 -or ([long]$width * $height) -gt 33554432) { throw 'The clipped window bounds are empty or too large.' }
@@ -151,7 +183,7 @@ namespace SessionDock {
         $bitmap = [System.Drawing.Bitmap]::new($width, $height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
         $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
         $graphics.CopyFromScreen($left, $top, 0, 0, [System.Drawing.Size]::new($width, $height), [System.Drawing.CopyPixelOperation]::SourceCopy)
-        $after = $Window.Current.BoundingRectangle
+        $after = [SessionDock.UiSmokeCapture]::FrameBounds($handle)
         if ([SessionDock.UiSmokeCapture]::GetForegroundWindow() -ne $handle -or -not $bounds.Equals($after) -or -not [SessionDock.UiSmokeCapture]::IsUnobscured($handle, $left, $top, $right, $bottom)) {
             throw 'The window moved, lost focus, or became obscured during capture; the image was discarded.'
         }
@@ -173,7 +205,7 @@ namespace SessionDock {
 }
 function Save-UiFailureDiagnostics {
     try {
-        if ($null -eq $script:process) { return }
+        if ($null -eq $script:process -or $script:testingSignIn) { return }
         $condition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$script:process.Id)
         $elements = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, $condition)
         $items = @()
@@ -222,8 +254,8 @@ try {
     $main = Start-TestApp
     Invoke-Button $main 'Add PC'
     $editor = Wait-Window 'Add PC'
-    Set-Field $editor 'PC name (DNS, IPv4, [IPv6], optionally :port)' 'cancelled.invalid'
-    Select-ComboItem $editor 'Server certificate authentication' ('Interactive ' + [char]0x2014 + ' Let Windows prompt when server authentication fails.')
+    Set-Field $editor 'PC name or IP address' 'cancelled.invalid'
+    Select-ComboItem $editor 'Server certificate authentication' ('Interactive ' + [char]0x2014 + ' Show Windows warnings')
     Save-AppScreenshot $editor 'editor'
     $report.tests += @{name='Styled certificate dropdown preserves policy selection';result='Passed'}
     Invoke-Button $editor 'Cancel'
@@ -232,22 +264,58 @@ try {
     $report.tests += @{name='Cancel discards PC draft';result='Passed'}
     Invoke-Button $main 'Add PC'
     $editor = Wait-Window 'Add PC'
-    Set-Field $editor 'PC name (DNS, IPv4, [IPv6], optionally :port)' 'offline-test.invalid:3390'
-    Set-Field $editor 'Friendly name' 'UI automation test PC'
+    Set-Field $editor 'PC name or IP address' 'offline-test.invalid:3390'
+    Set-Field $editor 'Friendly name' 'Office PC'
     Invoke-Button $editor 'Save'
     $main = Wait-Window 'SessionDock'
     $deadline = [DateTime]::UtcNow.AddSeconds(5)
     do {
-        $cardName = Find-Element $main 'UI automation test PC' ([System.Windows.Automation.ControlType]::Text)
+        $cardName = Find-Element $main 'Office PC' ([System.Windows.Automation.ControlType]::Text)
         if ($cardName) { break }; Start-Sleep -Milliseconds 100
     } while ([DateTime]::UtcNow -lt $deadline)
     if (-not $cardName) { throw 'Saved PC did not appear.' }
     $report.tests += @{name='Save PC without connecting';result='Passed'}
     Stop-TestApp $main
     $main = Start-TestApp
-    if (-not (Find-Element $main 'UI automation test PC' ([System.Windows.Automation.ControlType]::Text))) { throw 'Saved profile did not survive restart.' }
+    $textType = [System.Windows.Automation.ControlType]::Text
+    $buttonType = [System.Windows.Automation.ControlType]::Button
+    [void](Wait-Element $main 'Office PC' $textType)
     $report.tests += @{name='Profile persists after restart';result='Passed'}
     Save-AppScreenshot $main 'library'
+    Set-Field $main 'Search connections' 'absent-example'
+    [void](Wait-Element $main 'No matching PCs' $textType)
+    if (Find-Element $main 'Office PC' $textType) { throw 'The search left a non-matching PC visible.' }
+    Invoke-Button $main 'Clear search'
+    [void](Wait-Element $main 'Office PC' $textType)
+    $report.tests += @{name='Search filters the library and Clear search restores the PC';result='Passed'}
+    Invoke-Button $main 'Grid / List'
+    $grid = Wait-Element $main 'Saved PCs' ([System.Windows.Automation.ControlType]::DataGrid)
+    if ($grid.GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).Current.RowCount -ne 1) { throw 'List view lost the saved PC.' }
+    Save-AppScreenshot $main 'list'
+    Invoke-Button $main 'Grid / List'
+    [void](Wait-Element $main 'Connection actions' $buttonType)
+    $report.tests += @{name='Grid and list show the same saved PC';result='Passed'}
+
+    # This profile always prompts. Never enter credentials or approve a connection.
+    $script:testingSignIn = $true
+    Invoke-Button $main 'Connection actions'
+    Invoke-ConnectionMenuItem 'Connect'
+    $sessionTitle = 'Office PC ' + [char]0x2014 + ' SessionDock'
+    $promptTitles = @('Destination PC credentials', 'Use different credentials', 'Destination PC credentials')
+    for ($attempt = 0; $attempt -lt $promptTitles.Count; $attempt++) {
+        $promptTitle = $promptTitles[$attempt]
+        $prompt = Wait-Window $promptTitle
+        [void](Wait-Element $prompt 'Cancel' $buttonType)
+        Invoke-Button $prompt 'Cancel'
+        $session = Wait-Window $sessionTitle
+        [void](Wait-Element $session 'Connection cancelled' $textType)
+        [void](Wait-Element $session 'Retry' $buttonType)
+        if ($attempt -eq 0) { Invoke-Button $session 'Use different credentials' }
+        if ($attempt -eq 1) { Invoke-Button $session 'Retry' }
+    }
+    $session.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+    $script:testingSignIn = $false
+    $report.tests += @{name='Cancel sign-in, request different credentials and retry the original prompt without connecting';result='Passed'}
     Invoke-Button $main 'Settings'
     $settings = Wait-Window 'SessionDock Settings'
     $general = Find-Element $settings 'General' ([System.Windows.Automation.ControlType]::ListItem)

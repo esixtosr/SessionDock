@@ -1,37 +1,29 @@
-# Try SessionDock in about five minutes
+# Try SessionDock in five minutes
 
-SessionDock brings a saved-PC library to Windows, inspired by Windows App on macOS. This preview handles **saved PC connections only**; cloud workspaces and published apps are not available.
+Use a Windows 11 x64 PC. For a real connection, you also need a computer you have permission to use that already accepts Remote Desktop connections. Connect to your usual VPN first if needed.
 
-The app passed automated checks on a Windows test machine for opening, saving PCs, settings, and installation. **Real remote sessions and Windows 11 compatibility still need verification.** This quick check helps establish what works on your computer.
+## Start here
 
-Use Windows 11 x64 and a remote PC you own or have permission to access, already set up for Remote Desktop. If you do not have one ready, try steps 1–2. Setting up a remote PC may take longer than five minutes.
+1. Open [GitHub Releases](https://github.com/esixtosr/SessionDock/releases) and expand **Assets** under Preview 6. Download **SessionDock-v0.1.0-preview.6-win-x64.zip**. The source files are for developers.
+2. Right-click the ZIP, choose **Extract All** into a new folder and open **SessionDock.exe**. Keep the folder together. No installation is required. The preview is unsigned. If Windows blocks it, record the message and leave your security settings in place.
+3. Choose **Add → Add PC**, enter your remote computer's name and give it a friendly label. Leave **Credentials** on **Ask when required**. Choose **Save**, then **Exit SessionDock**. Reopen it and find the saved card. If you have no remote computer available, you can use `test.invalid` for this offline step and stop here.
+4. Double-click your own PC's card. Enter your usual remote account details in the app. Check that you see **Connected**, can type into Notepad on the remote PC and can move its window. If you see an unexpected certificate warning, cancel and check with the person who manages the PC.
+5. Choose **Disconnect**. Check that the app stays disconnected until you select **Retry**. Reconnect, then close the session when you're done.
 
-## Quick check
+## If you have another few minutes
 
-Record **Worked**, **Didn't work**, or **Not tried yet** for each step.
+- **Find a PC.** Press Ctrl+F, search for its friendly name and press Down. F2 should open the editor. Choose Cancel and check that nothing changed.
+- **Try another sign-in.** On a disconnected PC, select **Use different credentials**. Cancel the prompt and check that you can still use the original saved account. You don't need to deliberately enter a wrong password.
+- **Check the clipboard.** With **Bidirectional** enabled under **Devices & Audio**, copy a harmless sentence between local and remote Notepad in both directions. A remote policy may restrict copying.
+- **Try a preview.** Show only harmless content. Enable **Settings → Personalization → Save last-session previews**. Connect normally in a window, use the desktop for a few seconds and disconnect. Check the saved image after restart. **Clear previews** removes all saved images and switches capture off.
+- **Try an update.** If you have an older installation, back up your library first and follow the [update instructions](USER-GUIDE.md#install-or-update). Check your version in **Settings → About** and confirm your PCs and settings are still there.
 
-1. **Open it.** Extract the complete Windows preview ZIP and open `SessionDock.exe`. Keep the bundled files together. A new installation should show an empty library. The preview is unsigned; if Windows blocks it, record the message instead of changing security settings for this test.
-2. **Save a PC and restart.** Choose **Add → Add PC**. Enter your authorized PC's address and a friendly name such as “Test PC.” Leave **Credentials** on **Ask when required**, then **Save**. Choose **Exit SessionDock**, reopen it, and check that the PC remains saved.
-3. **Connect.** Double-click the PC and enter its remote account details in the app. Check for a usable remote desktop, **Connected** status, and working typing/mouse input. An open session window alone does not prove success. If it fails, record the message.
-4. **Try clipboard and sound.** With **Clipboard: Bidirectional** and **Play sound: Local** in **Devices & Audio**, copy a harmless sentence between local and remote Notepad in both directions. Play a short sound remotely and listen locally. Changed settings need a new connection; remote policies may restrict these features.
-5. **Try saved credentials.** Disconnect and close the session window. Use **Settings → Credentials → Add** to save an account you are comfortable storing on this Windows account. Edit the PC, select that credential, and save. Exit/reopen SessionDock and reconnect. Check whether it signs in without the local password prompt.
+## Send feedback
 
-**Optional:** Connect to a second authorized PC. Check that both windows respond independently. Disconnect and close both afterward; this should leave their remote users signed in.
+Choose **Settings → About → Send feedback** to open GitHub. You can [report a problem or test result](https://github.com/esixtosr/SessionDock/issues/new?template=bug_report.yml) or [suggest an improvement](https://github.com/esixtosr/SessionDock/issues/new?template=feature_request.yml). A short note about what felt awkward is helpful, even when everything worked.
 
-## Share your result
+Include your version from **Settings → About → Copy version details**, what you tried, what you expected and what happened. Include any error code. For example, “I saved Test PC and restarted. The card was there, but pressing Enter opened two windows.”
 
-Open **Issues → New issue → Report a problem or test result** in this repository. Successful results are useful too. Include:
+**GitHub issues are public.** Use labels like “Test PC” and leave out addresses, usernames, passwords, credential dialogs, profile files and private desktop content.
 
-- The release version or ZIP filename and Windows version from **Settings → System → About → Windows specifications**.
-- Which steps worked, failed, or were not tried.
-- Your steps, expected result, actual result, and any error text/code.
-
-Issues are public. Replace real addresses and account names with labels such as “Test PC.” Never share passwords, credential dialogs, databases, or profile exports. Screenshots are optional; hide private remote-screen content first.
-
-## Skip these for now
-
-Selected-folder/read-only sharing, one-way clipboard, cameras, multiple monitors, remote DPI optimization, and mouse swapping are unavailable. Last-session previews are optional and best effort; enable them under Personalization and test actual remote rendering. Full screen needs further validation. Basic installation/uninstall passed on the Windows test machine; Windows 11 installation and upgrades still need testing.
-
-Untrusted server certificates can prevent a connection. Report that result without bypassing certificate checks.
-
-More help: [user guide](USER-GUIDE.md), [full Windows checklist](WINDOWS-ACCEPTANCE.md), and [downloads/setup](../README.md).
+See the [user guide](USER-GUIDE.md) or [full Windows checklist](WINDOWS-ACCEPTANCE.md) for more detail.

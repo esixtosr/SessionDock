@@ -21,7 +21,7 @@ $bundle = (Resolve-Path -LiteralPath $BundlePath).ProviderPath.TrimEnd('\')
 $installer = Join-Path $bundle 'Install-Local.ps1'
 $bundleUninstaller = Join-Path $bundle 'Uninstall-Local.ps1'
 $uiScript = Join-Path $PSScriptRoot 'Test-UI.ps1'
-foreach ($required in @('SessionDock.exe', 'SessionDock.dll', 'SessionDock.runtimeconfig.json', 'Install-Local.ps1', 'Uninstall-Local.ps1')) {
+foreach ($required in @('SessionDock.exe', 'SessionDock.dll', 'SessionDock.runtimeconfig.json', 'Install-Local.ps1', 'Install-Files.ps1', 'Uninstall-Local.ps1', 'FILES.sha256')) {
     if (-not (Test-Path -LiteralPath (Join-Path $bundle $required) -PathType Leaf)) {
         throw "The prepared bundle is missing $required. Run Package-Preview.ps1 after publishing, or pass -BundlePath with a complete bundle."
     }
@@ -54,7 +54,8 @@ $report = [ordered]@{
     realLogin = 'Not tested'
     remoteConnectionAttempted = $false
     credentialVault = 'Not tested or modified by this installation smoke test'
-    scope = 'Fresh per-user installation, installed-app UI smoke, uninstall, and retention of a user-data sentinel on a disposable Windows runner. Does not verify upgrades, MSIX, Windows 11 compatibility, or real RDP sessions.'
+    scope = 'Per-user setup, rollback, installed UI, removal and retention on a disposable Windows runner. No personal data, MSIX, Windows 11 or remote sessions.'
+    upgradeFrom = 'Not tested'
 }
 $installationAttempted = $false
 $uninstallCompleted = $false
@@ -81,15 +82,83 @@ function Assert-SentinelRetained {
         throw 'The user-data retention sentinel was removed or changed.'
     }
 }
+function Assert-InstallerRefused([string]$Reason) {
+    try { & $installer }
+    catch {
+        if ($_.Exception.Message -notlike "*$Reason*") { throw }
+        return
+    }
+    throw "Setup unexpectedly succeeded. Expected $Reason"
+}
 
 try {
-    # This is explicitly a retention fixture, not a fabricated database. The UI
-    # test below creates real profiles in its own isolated temporary directory.
+    # The profile directory was required to be absent before this test.
     New-Item -Path $profileDirectory -ItemType Directory | Out-Null
     [IO.File]::WriteAllText($sentinel, $sentinelText, [Text.UTF8Encoding]::new($false))
     $installationAttempted = $true
     & $installer
     if (-not $?) { throw 'The real per-user installer did not complete successfully.' }
+    Assert-SentinelRetained
+    Record-Pass 'Fresh installation preserves existing user-data fixture'
+
+    $installedUninstaller = Join-Path $destination 'Uninstall-Local.ps1'
+    $previousBundle = Join-Path $root 'artifacts\previous-preview'
+    if ([IO.Directory]::Exists($previousBundle)) {
+        & $installedUninstaller
+        Assert-Removed
+        & (Join-Path $previousBundle 'Install-Local.ps1')
+        $priorVersion = (Get-ItemProperty -LiteralPath $uninstallKey).DisplayVersion
+        if ($priorVersion -ne '0.1.0-preview.2') { throw 'Incorrect prior release installed.' }
+        $database = Join-Path $profileDirectory 'library.db'
+        $oldProcess = Start-Process -FilePath (Join-Path $destination 'SessionDock.exe') -PassThru
+        try {
+            if (-not $oldProcess.WaitForInputIdle(15000)) { throw 'Previous release did not initialize.' }
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
+            do {
+                $oldProcess.Refresh()
+                if ($oldProcess.MainWindowTitle -eq 'SessionDock' -and [IO.File]::Exists($database)) { break }
+                Start-Sleep -Milliseconds 150
+            } while ([DateTime]::UtcNow -lt $deadline)
+            if ($oldProcess.MainWindowTitle -ne 'SessionDock' -or -not [IO.File]::Exists($database)) { throw 'Previous release did not create its library.' }
+            Assert-InstallerRefused 'Exit SessionDock'
+            if (-not $oldProcess.CloseMainWindow() -or -not $oldProcess.WaitForExit(10000)) { throw 'Previous release did not close.' }
+        } finally {
+            if (-not $oldProcess.HasExited) { Stop-Process -Id $oldProcess.Id }
+            $oldProcess.Dispose()
+        }
+        Record-Pass 'Update waits for the running previous release to exit'
+        $originalDatabase = (Get-FileHash -LiteralPath $database).Hash
+        $staleFile = Join-Path $destination 'obsolete-install-fixture.dll'
+        [IO.File]::WriteAllText($staleFile, 'Old file outside the new bundle')
+        $oldDll = (Get-FileHash -LiteralPath "$destination\SessionDock.dll").Hash
+        $oldShortcut = (Get-FileHash -LiteralPath $shortcutPath).Hash
+
+        # A damaged download must be rejected before the installed files are moved.
+        $fixtureFile = Join-Path $bundle 'START-HERE.txt'
+        $originalBytes = [IO.File]::ReadAllBytes($fixtureFile)
+        try {
+            [IO.File]::AppendAllText($fixtureFile, 'corrupt fixture')
+            Assert-InstallerRefused 'File verification failed'
+        } finally { [IO.File]::WriteAllBytes($fixtureFile, $originalBytes) }
+        Record-Pass 'Corrupt extracted file prevents installation'
+
+        # Hold the existing shortcut open so its rename fails after the directory swap.
+        $lock = [IO.File]::Open($shortcutPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+        try { Assert-InstallerRefused 'previous state was restored' }
+        finally { $lock.Dispose() }
+        if ((Get-FileHash -LiteralPath "$destination\SessionDock.dll").Hash -ne $oldDll -or
+            (Get-FileHash -LiteralPath $shortcutPath).Hash -ne $oldShortcut -or
+            (Get-ItemProperty -LiteralPath $uninstallKey).DisplayVersion -ne $priorVersion -or
+            -not [IO.File]::Exists($staleFile)) { throw 'Rollback did not restore the previous installation.' }
+        Assert-SentinelRetained
+        Record-Pass 'Shortcut replacement failure restores old DLL, files, shortcut and version'
+        & $installer
+        if ([IO.File]::Exists($staleFile)) { throw 'Obsolete file was carried into the new installation.' }
+        if ((Get-FileHash -LiteralPath $database).Hash -ne $originalDatabase) { throw 'Upgrade modified the previous library.' }
+        Assert-SentinelRetained
+        $report.upgradeFrom = $priorVersion
+        Record-Pass 'Upgrade from published Preview 2 retains its SQLite database and excludes stale files'
+    }
 
     $sourceFiles = @(Get-ChildItem -LiteralPath $bundle -File -Recurse)
     $installedFiles = @(Get-ChildItem -LiteralPath $destination -File -Recurse)
@@ -125,13 +194,10 @@ try {
     }
     $expectedVersion = ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $bundle 'SessionDock.dll')).ProductVersion -split '\+')[0]
     if ($registration.DisplayVersion -cne $expectedVersion) { throw 'Installed Apps version does not match the published app.' }
-    $installedUninstaller = Join-Path $destination 'Uninstall-Local.ps1'
     $expectedUninstall = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $installedUninstaller + '"'
     if ($registration.UninstallString -cne $expectedUninstall) { throw 'Installed Apps does not register the bundled uninstaller correctly.' }
     if ($registration.NoModify -ne 1 -or $registration.NoRepair -ne 1) { throw 'Installed Apps modify/repair flags do not match the installer.' }
     Record-Pass 'Installed Apps entry registers the bundled uninstaller'
-    Assert-SentinelRetained
-    Record-Pass 'Installation preserves existing user-data fixture'
 
     # Test-UI writes ui-smoke.json. Keep an earlier published-build report intact
     # and save this invocation separately so portable and installed evidence differ.
@@ -192,4 +258,4 @@ try {
     Write-Host "Retention fixture left at $sentinel. The disposable runner removes it when the job ends."
 }
 if ($null -ne $primaryFailure) { throw $primaryFailure }
-Write-Output 'Per-user installation, installed-app UI, and uninstall smoke checks passed. No remote connection was attempted. Upgrades, MSIX, Windows 11 compatibility, and real RDP still need separate verification.'
+Write-Output "Per-user installation, installed-app UI, and uninstall passed. Upgrade from $($report.upgradeFrom). No remote connection was attempted."
