@@ -24,8 +24,10 @@ function Assert-SessionDockInstall {
     }
     if (Test-Path -LiteralPath $destination) {
         Assert-OrdinaryFolder $destination
-        if (-not $registration -or -not [IO.File]::Exists("$destination\SessionDock.exe") -or
-            -not [IO.File]::Exists("$destination\Uninstall-Local.ps1")) {
+        # A missing executable is a reason to repair. Require independent product markers.
+        $hasApp = [IO.File]::Exists("$destination\SessionDock.exe") -or [IO.File]::Exists("$destination\SessionDock.dll")
+        $hasSetup = [IO.File]::Exists("$destination\Uninstall-Local.ps1") -or [IO.File]::Exists("$destination\FILES.sha256")
+        if (-not $registration -or -not $hasApp -or -not $hasSetup) {
             throw "Setup will not replace an unrecognized folder. Check $destination"
         }
     }
@@ -59,7 +61,11 @@ function Remove-SessionDockFiles([string]$Directory) {
     # Older installers had no file list. Keep the previous folder intact in that case.
     $manifest = Join-Path $Directory 'FILES.sha256'
     if ([IO.File]::Exists($manifest)) {
-        $files = Read-SessionDockFiles $Directory
+        try { $files = Read-SessionDockFiles $Directory }
+        catch {
+            Write-Warning "The previous file list is unreadable. Its files were kept in $Directory for review."
+            return
+        }
         $folders = [Collections.Generic.HashSet[string]]::new()
         foreach ($name in $files.Keys) {
             $file = Join-Path $Directory $name

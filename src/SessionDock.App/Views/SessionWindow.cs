@@ -26,7 +26,7 @@ internal sealed class SessionWindow : Window
     private readonly TextBlock _message = Ui.Text("", 15);
     private readonly ScrollViewer _recovery;
     private readonly WrapPanel _toolbar;
-    private bool _starting, _closed, _temporaryCredentials;
+    private bool _starting, _closed, _temporaryCredentials, _destinationChanged;
     private SessionState _state = SessionState.Disconnected;
     private RdpSessionControl? _control;
     private bool _fullScreen, _closeWithoutPrompt, _fullScreenTransition;
@@ -94,6 +94,7 @@ internal sealed class SessionWindow : Window
 
         _previewTimer.Tick += async (_, _) => await CapturePreviewAsync();
         _vm.Changed += OnLibraryChanged;
+        _vm.PreviewInvalidated += OnPreviewInvalidated;
         ContentRendered += OnFirstRender;
         void OnFirstRender(object? sender, EventArgs args)
         {
@@ -105,6 +106,7 @@ internal sealed class SessionWindow : Window
         {
             _closed = true;
             _vm.Changed -= OnLibraryChanged;
+            _vm.PreviewInvalidated -= OnPreviewInvalidated;
             StopPreviewCapture();
             ForgetPreview();
             try { ReleaseControl(); }
@@ -166,7 +168,10 @@ internal sealed class SessionWindow : Window
                 return;
             }
             if (!CheckDestination()) return;
-            _temporaryCredentials = promptForPcCredentials;
+            // A saved account without a password also prompts, and the user can change the username.
+            _temporaryCredentials = promptForPcCredentials || _profile.CredentialId is { } accountId &&
+                !_vm.Snapshot.Credentials.Any(account => account.Id == accountId &&
+                    account.Username == credentials.Username && account.Domain == credentials.Domain);
             ShowRemote(true);
             _host.UpdateLayout();
             var control = _control = new RdpSessionControl();
@@ -198,7 +203,7 @@ internal sealed class SessionWindow : Window
     private bool CheckDestination()
     {
         if (_closed) return false;
-        if (SessionRecovery.MatchesDestination(_profile, _gateway, _vm.Snapshot)) return true;
+        if (!_destinationChanged && SessionRecovery.MatchesDestination(_profile, _gateway, _vm.Snapshot)) return true;
         ShowRecovery(SessionState.Failed, "Saved PC changed", "Close this window and open the PC from the library to use its current settings.", false);
         return false;
     }
@@ -271,17 +276,28 @@ internal sealed class SessionWindow : Window
         _fullscreen.ToolTip = _fullscreen.IsEnabled ? "Ctrl+Alt+Break toggles full screen" : "Full screen is unavailable for this connection.";
         if (e.State == SessionState.Connected) { _control?.Focus(); ResizeRemote(); }
     }
+    private void OnPreviewInvalidated(Guid pcId)
+    {
+        if (_profile.Id != pcId || _destinationChanged) return;
+        _destinationChanged = true;
+        StopPreviewCapture();
+        ForgetPreview();
+        _previewStatus = "Preview capture stopped because the saved PC or account changed.";
+    }
     private void OnLibraryChanged(object? sender, EventArgs e)
     {
+        if (!SessionRecovery.MatchesDestination(_profile, _gateway, _vm.Snapshot)) OnPreviewInvalidated(_profile.Id);
+        if (_destinationChanged) return;
         if (!_vm.Snapshot.Settings.ScreenshotThumbnails) { StopPreviewCapture(); ForgetPreview(); _previewStatus = "Previews are off."; }
         else if (_control?.State == SessionState.Connected) StartPreviewCapture();
     }
-    private bool CaptureEnabled => _vm.Snapshot.Settings.ScreenshotThumbnails && !_profile.Display.UseAllMonitors && !_temporaryCredentials;
+    private bool CaptureEnabled => !_destinationChanged && _vm.Snapshot.Settings.ScreenshotThumbnails && !_profile.Display.UseAllMonitors && !_temporaryCredentials;
     private void StartPreviewCapture()
     {
         if (!CaptureEnabled)
         {
-            _previewStatus = !_vm.Snapshot.Settings.ScreenshotThumbnails ? "Previews are off."
+            _previewStatus = _destinationChanged ? "Preview capture stopped because the saved PC or account changed."
+                : !_vm.Snapshot.Settings.ScreenshotThumbnails ? "Previews are off."
                 : _temporaryCredentials ? "Previews are skipped when using different credentials."
                 : "Previews are unavailable for sessions using all monitors.";
             return;

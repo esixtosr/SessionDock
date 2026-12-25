@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 using SessionDock.Core;
 
@@ -11,12 +13,34 @@ public sealed class SqliteProfileStore : IDisposable
     public const int SchemaVersion = 2;
     public string DatabasePath { get; }
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = false };
+    private static readonly JsonSerializerOptions BackupJson = new(Json)
+    {
+        AllowDuplicateProperties = false,
+        RespectNullableAnnotations = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        MaxDepth = 32
+    };
+    private const string BaseSchema = """
+        CREATE TABLE groups (id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, sort_order INTEGER NOT NULL, expanded INTEGER NOT NULL);
+        CREATE TABLE credentials (id TEXT PRIMARY KEY, label TEXT NOT NULL, username TEXT NOT NULL, domain TEXT NOT NULL);
+        CREATE TABLE gateways (id TEXT PRIMARY KEY, label TEXT NOT NULL, host TEXT NOT NULL, credential_id TEXT NULL REFERENCES credentials(id) ON DELETE SET NULL);
+        CREATE TABLE connections (id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES groups(id), credential_id TEXT NULL REFERENCES credentials(id) ON DELETE SET NULL,
+            gateway_id TEXT NULL REFERENCES gateways(id) ON DELETE SET NULL, last_connected TEXT NULL, payload TEXT NOT NULL);
+        CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
+        CREATE TABLE resolutions (id TEXT PRIMARY KEY, width INTEGER NOT NULL, height INTEGER NOT NULL, sort_order INTEGER NOT NULL, UNIQUE(width,height));
+        """;
+    private const string SecondSchema = """
+        CREATE INDEX ix_connections_group ON connections(group_id);
+        CREATE INDEX ix_connections_credential ON connections(credential_id);
+        CREATE INDEX ix_connections_gateway ON connections(gateway_id);
+        CREATE TABLE thumbnails (id TEXT PRIMARY KEY, connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE, file_name TEXT NOT NULL, captured_at TEXT NOT NULL);
+        """;
     public SqliteProfileStore(string databasePath) => DatabasePath = Path.GetFullPath(databasePath);
 
-    private SqliteConnection Open()
+    private SqliteConnection Open(SqliteOpenMode mode = SqliteOpenMode.ReadWriteCreate)
     {
         var db = new SqliteConnection(new SqliteConnectionStringBuilder
-        { DataSource = DatabasePath, ForeignKeys = true, Pooling = false, DefaultTimeout = 5 }.ToString());
+        { DataSource = DatabasePath, Mode = mode, ForeignKeys = true, Pooling = false, DefaultTimeout = 5 }.ToString());
         db.Open();
         return db;
     }
@@ -30,34 +54,18 @@ public sealed class SqliteProfileStore : IDisposable
         if (version > 0 && version < SchemaVersion)
         {
             string backupPath = DatabasePath + $".before-v{SchemaVersion}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak";
-            using var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = backupPath, Pooling = false }.ToString());
-            backup.Open();
-            db.BackupDatabase(backup);
+            WriteBackup(db, backupPath);
         }
         Execute(db, "PRAGMA journal_mode=WAL;");
         using var tx = db.BeginTransaction();
         if (version < 1)
         {
-            Execute(db, """
-                CREATE TABLE groups (id TEXT PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, sort_order INTEGER NOT NULL, expanded INTEGER NOT NULL);
-                CREATE TABLE credentials (id TEXT PRIMARY KEY, label TEXT NOT NULL, username TEXT NOT NULL, domain TEXT NOT NULL);
-                CREATE TABLE gateways (id TEXT PRIMARY KEY, label TEXT NOT NULL, host TEXT NOT NULL, credential_id TEXT NULL REFERENCES credentials(id) ON DELETE SET NULL);
-                CREATE TABLE connections (id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES groups(id), credential_id TEXT NULL REFERENCES credentials(id) ON DELETE SET NULL,
-                    gateway_id TEXT NULL REFERENCES gateways(id) ON DELETE SET NULL, last_connected TEXT NULL, payload TEXT NOT NULL);
-                CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);
-                CREATE TABLE resolutions (id TEXT PRIMARY KEY, width INTEGER NOT NULL, height INTEGER NOT NULL, sort_order INTEGER NOT NULL, UNIQUE(width,height));
-                """, tx);
+            Execute(db, BaseSchema, tx);
             SaveGroup(db, tx, Group.CreateDefault());
             WriteSettings(db, tx, new AppSettings());
             WriteResolutions(db, tx, ResolutionPreset.Defaults());
         }
-        if (version < 2)
-            Execute(db, """
-                CREATE INDEX ix_connections_group ON connections(group_id);
-                CREATE INDEX ix_connections_credential ON connections(credential_id);
-                CREATE INDEX ix_connections_gateway ON connections(gateway_id);
-                CREATE TABLE thumbnails (id TEXT PRIMARY KEY, connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE, file_name TEXT NOT NULL, captured_at TEXT NOT NULL);
-                """, tx);
+        if (version < 2) Execute(db, SecondSchema, tx);
         Execute(db, $"PRAGMA user_version={SchemaVersion};", tx);
         tx.Commit();
     }
@@ -65,20 +73,27 @@ public sealed class SqliteProfileStore : IDisposable
     public LibrarySnapshot Load()
     {
         using var db = Open();
+        return Load(db, Json);
+    }
+
+    private static LibrarySnapshot Load(SqliteConnection db, JsonSerializerOptions options)
+    {
         using var tx = db.BeginTransaction(deferred: true);
         var result = new LibrarySnapshot
         {
-            Groups = Read(db, tx, "SELECT id,name,sort_order,expanded FROM groups ORDER BY sort_order,name;", r => new Group { Id = Guid.Parse(r.GetString(0)), Name = r.GetString(1), Order = r.GetInt32(2), IsExpanded = r.GetBoolean(3) }),
+            Groups = Read(db, tx, "SELECT id,name,sort_order,expanded FROM groups ORDER BY CASE WHEN sort_order = 0 AND name = 'Saved Devices' THEN 0 ELSE 1 END,sort_order,name;", r => new Group { Id = Guid.Parse(r.GetString(0)), Name = r.GetString(1), Order = r.GetInt32(2), IsExpanded = r.GetBoolean(3) }),
             Credentials = Read(db, tx, "SELECT id,label,username,domain FROM credentials ORDER BY label;", r => new CredentialProfile { Id = Guid.Parse(r.GetString(0)), Label = r.GetString(1), Username = r.GetString(2), Domain = r.GetString(3) }),
             Gateways = Read(db, tx, "SELECT id,label,host,credential_id FROM gateways ORDER BY label;", r => new GatewayProfile { Id = Guid.Parse(r.GetString(0)), Label = r.GetString(1), Host = r.GetString(2), CredentialId = NullableGuid(r, 3) }),
             Resolutions = Read(db, tx, "SELECT id,width,height FROM resolutions ORDER BY sort_order;", r => new ResolutionPreset { Id = Guid.Parse(r.GetString(0)), Width = r.GetInt32(1), Height = r.GetInt32(2) }),
-            Settings = Deserialize<AppSettings>((string)Scalar(db, "SELECT payload FROM settings WHERE id=1;", tx)!)
+            Settings = Deserialize<AppSettings>((string)Scalar(db, "SELECT payload FROM settings WHERE id=1;", tx)!, options)
         };
-        result.Connections = Read(db, tx, "SELECT payload,group_id,credential_id,gateway_id,last_connected FROM connections;", r =>
+        result.Connections = Read(db, tx, "SELECT payload,group_id,credential_id,gateway_id,last_connected,id FROM connections;", r =>
         {
-            var p = Deserialize<ConnectionProfile>(r.GetString(0));
+            var p = Deserialize<ConnectionProfile>(r.GetString(0), options);
+            if (p.Id != Guid.Parse(r.GetString(5))) throw new InvalidDataException("A saved PC has an inconsistent identifier.");
             // Foreign-key columns are authoritative after shared-profile deletion/reassignment.
             p.GroupId = Guid.Parse(r.GetString(1)); p.CredentialId = NullableGuid(r, 2); p.GatewayId = NullableGuid(r, 3);
+            if (p.GatewayId is null) p.GatewayBypass = false;
             p.LastConnectedAt = r.IsDBNull(4) ? null : DateTimeOffset.Parse(r.GetString(4), CultureInfo.InvariantCulture);
             return p;
         });
@@ -119,7 +134,31 @@ public sealed class SqliteProfileStore : IDisposable
     {
         if (group.Id == Guid.Empty || string.IsNullOrWhiteSpace(group.Name) || group.Name.Trim().Length > 100 || group.Name.Any(char.IsControl)) throw new ArgumentException("Enter a group name of 1–100 printable characters.");
         if (group.Id == Group.DefaultId && (group.Name != "Saved Devices" || group.Order != 0)) throw new ArgumentException("The default group's name and fallback position are protected.");
-        using var db = Open(); using var tx = db.BeginTransaction(); SaveGroup(db, tx, group); tx.Commit();
+        using var db = Open();
+        using var tx = db.BeginTransaction();
+        // SQLite NOCASE alone misses case pairs outside ASCII. Use the library validator's comparison.
+        var saved = Read(db, tx, "SELECT id,name,sort_order FROM groups;",
+            r => (Id: Guid.Parse(r.GetString(0)), Name: r.GetString(1), Order: r.GetInt32(2)));
+        if (saved.Any(x => x.Id != group.Id && string.Equals(x.Name.Trim(), group.Name.Trim(), StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("There’s already a group with that name. Choose a different name.");
+        // Append new groups after the last position, even when a deletion left a gap.
+        if (saved.All(x => x.Id != group.Id)) group = group with { Order = checked(saved.Max(x => x.Order) + 1) };
+        SaveGroup(db, tx, group);
+        tx.Commit();
+    }
+
+    public void SaveGroupOrder(IReadOnlyList<Guid> ids)
+    {
+        if (ids.Count == 0 || ids[0] != Group.DefaultId || ids.Distinct().Count() != ids.Count)
+            throw new ArgumentException("Include each group once, with Saved Devices first.");
+        using var db = Open();
+        using var tx = db.BeginTransaction();
+        var saved = Read(db, tx, "SELECT id FROM groups;", r => Guid.Parse(r.GetString(0)));
+        if (!saved.ToHashSet().SetEquals(ids))
+            throw new InvalidOperationException("Your group list changed. Reopen Settings and try again.");
+        for (int index = 0; index < ids.Count; index++)
+            Execute(db, "UPDATE groups SET sort_order=$position WHERE id=$id;", tx, ("$position", index), ("$id", ids[index]));
+        tx.Commit();
     }
     private static void SaveGroup(SqliteConnection db, SqliteTransaction tx, Group group) => Execute(db, """
         INSERT INTO groups(id,name,sort_order,expanded) VALUES($id,$name,$order,$expanded)
@@ -191,17 +230,107 @@ public sealed class SqliteProfileStore : IDisposable
     public void CreateBackup(string destination)
     {
         string full = Path.GetFullPath(destination);
-        if (string.Equals(full, DatabasePath, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("Choose a different backup path.");
-        if (File.Exists(full)) throw new IOException("A file already exists at the backup destination.");
-        using var source = Open();
-        using var backup = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = full, Pooling = false }.ToString());
-        backup.Open(); source.BackupDatabase(backup);
+        if (IsLibraryFile(full)) throw new ArgumentException("Choose a different backup path.");
+        if (Path.Exists(full) || HasSidecars(full)) throw new IOException("Choose a new file name for this backup.");
+        using var source = Open(SqliteOpenMode.ReadWrite);
+        WriteBackup(source, full);
+    }
+
+    private static readonly string[] Sidecars = ["-wal", "-shm", "-journal"];
+    private bool IsLibraryFile(string path) => path.Equals(DatabasePath, StringComparison.OrdinalIgnoreCase) ||
+        Sidecars.Any(suffix => path.Equals(DatabasePath + suffix, StringComparison.OrdinalIgnoreCase));
+    private static bool HasSidecars(string path) => Sidecars.Any(suffix => Path.Exists(path + suffix));
+
+    private static void WriteBackup(SqliteConnection source, string destination)
+    {
+        // Publish only a closed, self-contained database. A sibling temp file keeps the final move on one volume.
+        string temp = Path.Combine(Path.GetDirectoryName(destination)!, $".sessiondock-{Guid.NewGuid():N}.tmp");
+        using (File.Open(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
+        try
+        {
+            using (var backup = new SqliteConnection(new SqliteConnectionStringBuilder
+                { DataSource = temp, Mode = SqliteOpenMode.ReadWrite, Pooling = false }.ToString()))
+            {
+                backup.Open();
+                source.BackupDatabase(backup);
+                if (Scalar(backup, "PRAGMA journal_mode=DELETE;") is not "delete" ||
+                    Scalar(backup, "PRAGMA quick_check(1);") is not "ok")
+                    throw new InvalidDataException("The backup could not be verified.");
+            }
+            File.Move(temp, destination, overwrite: false);
+        }
+        finally
+        {
+            File.Delete(temp);
+            foreach (var suffix in Sidecars) File.Delete(temp + suffix);
+        }
+    }
+
+    // FILE_STANDARD_INFO exposes hard links that FileAttributes.ReparsePoint cannot identify.
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    private struct FileStandardInfo { [FieldOffset(16)] public uint NumberOfLinks; }
+    [DllImport("kernel32.dll")]
+    private static extern bool GetFileInformationByHandleEx(Microsoft.Win32.SafeHandles.SafeFileHandle file,
+        int infoClass, out FileStandardInfo info, int size);
+
+    /// <summary>Returns review data with fresh credential references. Apply sharing consent via ProfileExportCodec.Import before replacement.</summary>
+    public LibrarySnapshot ReadBackupForReview(string path)
+    {
+        var file = new FileInfo(Path.GetFullPath(path));
+        if (IsLibraryFile(file.FullName) || HasSidecars(file.FullName))
+            throw new InvalidDataException("Select a standalone SessionDock backup, separate from the active library.");
+        if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("Select a regular backup file, not a shortcut or link.");
+        if (OperatingSystem.IsWindows())
+            for (var parent = file.Directory; parent is not null; parent = parent.Parent)
+                if ((parent.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("Copy the backup to a local folder without links first.");
+        using var held = file.Open(FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (OperatingSystem.IsWindows() && (!GetFileInformationByHandleEx(held.SafeFileHandle, 1, out var info,
+                Marshal.SizeOf<FileStandardInfo>()) || info.NumberOfLinks != 1))
+            throw new InvalidDataException("Select an independent copy of the backup without hard links.");
+        if (held.Length is < 512 or > 32 * 1024 * 1024)
+            throw new InvalidDataException("Select a valid SessionDock database backup up to 32 MiB.");
+        // Immutable mode prevents SQLite from creating WAL and shared-memory files beside an older backup.
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = new Uri(file.FullName).AbsoluteUri + "?immutable=1",
+            Mode = SqliteOpenMode.ReadOnly, Cache = SqliteCacheMode.Private, Pooling = false
+        }.ToString());
+        try
+        {
+            db.Open();
+            Execute(db, "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; PRAGMA temp_store=MEMORY; PRAGMA cell_size_check=ON;");
+            if (Scalar(db, "PRAGMA user_version;") is not long version || version != SchemaVersion)
+                throw new InvalidDataException($"Select a SessionDock backup using database version {SchemaVersion}.");
+            // Accept only the exact schema this app creates, before querying any application table.
+            var expected = (BaseSchema + SecondSchema).ReplaceLineEndings("\n")
+                .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.Ordinal);
+            using (var command = db.CreateCommand())
+            {
+                command.CommandText = "SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL;";
+                using var rows = command.ExecuteReader();
+                while (rows.Read())
+                    if (!expected.Remove(rows.GetString(0).ReplaceLineEndings("\n")))
+                        throw new InvalidDataException("The backup contains an unexpected table or database object.");
+            }
+            if (expected.Count != 0 || Scalar(db, "PRAGMA quick_check(1);") is not "ok" ||
+                Scalar(db, "PRAGMA foreign_key_check;") is not null)
+                throw new InvalidDataException("The SessionDock backup is incomplete or damaged.");
+            var snapshot = Load(db, BackupJson);
+            return ProfileExportCodec.Import(ProfileExportCodec.Export(snapshot), approveRedirection: true);
+        }
+        catch (Exception ex) when (ex is SqliteException or JsonException or FormatException or InvalidCastException or
+            ArgumentException or OverflowException or InvalidOperationException or NullReferenceException)
+        {
+            throw new InvalidDataException("This backup contains invalid or unsupported SessionDock data.", ex);
+        }
     }
 
     public void DeleteThumbnailMetadata() { using var db = Open(); Execute(db, "DELETE FROM thumbnails;"); }
     private static Guid? NullableGuid(SqliteDataReader r, int ordinal) => r.IsDBNull(ordinal) ? null : Guid.Parse(r.GetString(ordinal));
     private static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Json);
-    private static T Deserialize<T>(string value) => JsonSerializer.Deserialize<T>(value, Json) ?? throw new InvalidDataException("A stored record is empty.");
+    private static T Deserialize<T>(string value, JsonSerializerOptions options) => JsonSerializer.Deserialize<T>(value, options) ?? throw new InvalidDataException("A stored record is empty.");
     private static void ThrowInvalid(IReadOnlyList<string> errors) { if (errors.Count > 0) throw new ArgumentException(string.Join(Environment.NewLine, errors)); }
     private static List<T> Read<T>(SqliteConnection db, SqliteTransaction tx, string sql, Func<SqliteDataReader, T> map)
     {

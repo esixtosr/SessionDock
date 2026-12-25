@@ -21,12 +21,15 @@ try {
     Assert-SessionDockInstall
     [void][IO.Directory]::CreateDirectory($staging)
     [IO.File]::Copy("$source\FILES.sha256", "$staging\FILES.sha256")
+    [IO.File]::SetAttributes("$staging\FILES.sha256", [IO.FileAttributes]::Normal)
     $files = Read-SessionDockFiles $staging
     Write-Host 'Checking and preparing the Windows download...'
     foreach ($name in $files.Keys) {
         $target = Join-Path $staging $name
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
         [IO.File]::Copy((Join-Path $source $name), $target)
+        # Read-only extraction media should not make installed files impossible to remove.
+        [IO.File]::SetAttributes($target, [IO.FileAttributes]::Normal)
         if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ne $files[$name]) {
             throw "File verification failed for $name. Extract a fresh copy of the Windows ZIP."
         }
@@ -41,12 +44,13 @@ try {
     $shortcut.Description = 'SessionDock - saved PC connections'
     $shortcut.Save()
 
+    $powershellPath = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
     $registration = @{
         DisplayName = 'SessionDock Preview'
         DisplayVersion = $version
         Publisher = 'SessionDock contributors'
         InstallLocation = $destination
-        UninstallString = ('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $destination + '\Uninstall-Local.ps1"')
+        UninstallString = ('"' + $powershellPath + '" -NoProfile -ExecutionPolicy Bypass -File "' + $destination + '\Uninstall-Local.ps1"')
         NoModify = 1
         NoRepair = 1
     }

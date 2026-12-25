@@ -10,6 +10,20 @@ public sealed class LibraryViewModel : ObservableObject, IDisposable
     public WindowsCredentialVault Vault { get; } = new();
     public string DataDirectory { get; }
     public PreviewStore Previews { get; }
+    public event Action<Guid>? PreviewInvalidated;
+    public void ClearPcPreview(Guid id)
+    {
+        Previews.Delete(id);
+        PreviewInvalidated?.Invoke(id);
+    }
+    public void ClearCredentialPreviews(Guid id)
+    {
+        foreach (var pcId in SessionRecovery.ConnectionsUsingCredential(Snapshot, id)) ClearPcPreview(pcId);
+    }
+    public void ClearGatewayPreviews(Guid id)
+    {
+        foreach (var pc in Snapshot.Connections.Where(pc => pc.GatewayId == id)) ClearPcPreview(pc.Id);
+    }
     public void PreviewChanged() => Changed?.Invoke(this, EventArgs.Empty);
     public void NotificationsChanged() => Changed?.Invoke(this, EventArgs.Empty);
     public LibrarySnapshot Snapshot { get; private set; }

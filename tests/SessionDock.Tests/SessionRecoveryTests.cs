@@ -58,6 +58,20 @@ public sealed class SessionRecoveryTests
     }
 
     [Fact]
+    public void AccountChangesInvalidateDirectAndGatewayPreviewsOnlyOnce()
+    {
+        var id = Guid.NewGuid();
+        var gateway = new GatewayProfile { CredentialId = id };
+        var direct = new ConnectionProfile { CredentialId = id };
+        var indirect = new ConnectionProfile { GatewayId = gateway.Id };
+        var both = new ConnectionProfile { CredentialId = id, GatewayId = gateway.Id };
+        var other = new ConnectionProfile { CredentialId = Guid.NewGuid(), GatewayId = Guid.NewGuid() };
+        var library = new LibrarySnapshot { Connections = [direct, indirect, both, other], Gateways = [gateway] };
+        Assert.Equal(new[] { direct.Id, indirect.Id, both.Id }, SessionRecovery.ConnectionsUsingCredential(library, id));
+        Assert.Empty(SessionRecovery.ConnectionsUsingCredential(library, Guid.NewGuid()));
+    }
+
+    [Fact]
     public void AccountPolicyAndPasswordExpiryDoNotRecommendRepeatedSignIn()
     {
         Assert.Contains("Use different credentials", RdpFailureDescriptions.DescribeLogonError(0));

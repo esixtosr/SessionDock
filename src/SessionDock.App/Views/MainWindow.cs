@@ -3,9 +3,12 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using System.Security.Cryptography;
 using Microsoft.Win32;
 using SessionDock.App.ViewModels;
@@ -226,7 +229,62 @@ public sealed class MainWindow : Window
             return;
         }
         var stack = new StackPanel();
-        if (!settings.GroupConnections) { stack.Children.Add(Cards(profiles)); }
+        var scroll = Ui.Scroll(stack);
+        scroll.Focusable = false;
+        var pending = new Queue<(WrapPanel Panel, ConnectionProfile Profile, Expander? Group)>();
+        bool scheduled = false;
+        var selected = _selected;
+        var largeLibrary = profiles.Count > 50;
+
+        void RestoreView()
+        {
+            if (_content.Content != scroll) return;
+            if (priorOffset > 0 && (scroll.ScrollableHeight >= priorOffset || pending.Count == 0))
+            {
+                scroll.ScrollToVerticalOffset(priorOffset);
+                priorOffset = 0;
+            }
+            if (restoreFocus && (selected is null || _cards.ContainsKey(selected.Value) || pending.Count == 0))
+            {
+                restoreFocus = false;
+                if (IsActive && (Keyboard.FocusedElement is null || _content.IsKeyboardFocusWithin || IsKeyboardFocused) && _selected == selected) FocusResult(selected);
+            }
+            if (priorOffset == 0) LoadVisiblePreviews(scroll);
+        }
+
+        void RenderBatch()
+        {
+            if (_content.Content != scroll || _exiting) return;
+            scheduled = false;
+            var started = System.Diagnostics.Stopwatch.StartNew();
+            int added = 0;
+            while (pending.TryDequeue(out var next))
+            {
+                if (next.Group?.IsExpanded == false || _cards.ContainsKey(next.Profile.Id)) continue;
+                next.Panel.Children.Add(CreateCard(next.Profile));
+                // Small libraries remain synchronous. For larger libraries let input and layout run between batches.
+                if (largeLibrary && (++added == 24 || started.ElapsedMilliseconds >= 5)) break;
+            }
+            if (pending.Count > 0)
+            {
+                scheduled = true;
+                Dispatcher.InvokeAsync(RenderBatch, DispatcherPriority.Background);
+            }
+            else if (scroll.IsLoaded) Dispatcher.InvokeAsync(RestoreView, DispatcherPriority.Loaded);
+        }
+
+        void QueueCards(WrapPanel panel, IEnumerable<ConnectionProfile> items, Expander? group)
+        {
+            foreach (var pc in items) pending.Enqueue((panel, pc, group));
+            if (scroll.IsLoaded && !scheduled) RenderBatch();
+        }
+
+        if (!settings.GroupConnections)
+        {
+            var cards = new WrapPanel();
+            stack.Children.Add(cards);
+            QueueCards(cards, profiles, null);
+        }
         else
         {
             var grouped = profiles.ToLookup(p => p.GroupId);
@@ -234,22 +292,27 @@ public sealed class MainWindow : Window
             {
                 var items = grouped[group.Id]; if (!items.Any()) continue;
                 var expander = new Expander { Header = $"{group.Name}  ·  {items.Count()}", IsExpanded = !string.IsNullOrWhiteSpace(_vm.Query) || group.IsExpanded };
-                if (expander.IsExpanded) expander.Content = Cards(items);
-                expander.Expanded += (_, _) => { expander.Content ??= Cards(items); SetExpanded(group, true); };
+                var cards = new WrapPanel();
+                expander.Content = cards;
+                if (expander.IsExpanded) QueueCards(cards, items, expander);
+                expander.Expanded += (_, _) =>
+                {
+                    if (cards.Children.Count < items.Count()) QueueCards(cards, items, expander);
+                    SetExpanded(group, true);
+                };
                 expander.Collapsed += (_, _) => SetExpanded(group, false);
                 stack.Children.Add(expander);
             }
         }
-        var scroll = Ui.Scroll(stack);
-        scroll.Focusable = false;
-        scroll.ScrollChanged += (_, _) => LoadVisiblePreviews(scroll);
-        scroll.Loaded += (_, _) =>
+        scroll.ScrollChanged += (_, e) =>
         {
-            if (priorOffset > 0) scroll.ScrollToVerticalOffset(priorOffset);
-            if (restoreFocus && IsActive && _content.Content == scroll && !_search.IsKeyboardFocused) FocusResult(_selected);
-            LoadVisiblePreviews(scroll);
+            if (e.VerticalChange != 0) priorOffset = 0;
+            if (priorOffset > 0 || restoreFocus || e.VerticalChange != 0 || e.ViewportHeightChange != 0 || e.ViewportWidthChange != 0 || e.ExtentHeightChange < 0)
+                RestoreView();
         };
+        scroll.Loaded += (_, _) => RestoreView();
         _content.Content = scroll;
+        RenderBatch();
     }
     private void LoadVisiblePreviews(ScrollViewer scroll)
     {
@@ -265,94 +328,90 @@ public sealed class MainWindow : Window
         }
     }
     private void SetExpanded(Group group, bool value) { if (!string.IsNullOrWhiteSpace(_vm.Query)) return; group.IsExpanded = value; Ui.Safe(this, () => _vm.Store.SaveGroup(group)); }
-    private WrapPanel Cards(IEnumerable<ConnectionProfile> profiles)
+    private PcCard CreateCard(ConnectionProfile profile)
     {
-        var wrap = new WrapPanel(); double width = _vm.Snapshot.Settings.CardSize switch { CardSize.Small => 230, CardSize.Large => 360, _ => 300 };
-        foreach (var profile in profiles)
+        double width = _vm.Snapshot.Settings.CardSize switch { CardSize.Small => 230, CardSize.Large => 360, _ => 300 };
+        var state = _vm.State(profile.Id); var content = new StackPanel();
+        var preview = new Grid();
+        preview.Children.Add(Preview(profile.Id, (width - 26) * 9 / 16));
+        var type = Ui.Text("PC Connection", 11, "MutedBrush");
+        type.Margin = new Thickness(7, 3, 7, 3);
+        var badge = new Border
         {
-            var state = _vm.State(profile.Id); var content = new StackPanel();
-            var preview = new Grid();
-            preview.Children.Add(Preview(profile.Id, (width - 26) * 9 / 16));
-            var type = Ui.Text("PC Connection", 11, "MutedBrush");
-            type.Margin = new Thickness(7, 3, 7, 3);
-            var badge = new Border
-            {
-                Child = type, CornerRadius = new CornerRadius(4), Margin = new Thickness(7),
-                HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-                IsHitTestVisible = false
-            };
-            badge.SetResourceReference(Border.BackgroundProperty, "PanelBrush");
-            preview.Children.Add(badge);
+            Child = type, CornerRadius = new CornerRadius(4), Margin = new Thickness(7),
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            IsHitTestVisible = false
+        };
+        badge.SetResourceReference(Border.BackgroundProperty, "PanelBrush");
+        preview.Children.Add(badge);
 
-            content.Children.Add(preview); var top = new DockPanel(); var favorite = Ui.Button(profile.Favorite ? "★" : "☆", () => ToggleFavorite(profile)); AutomationProperties.SetName(favorite, profile.Favorite ? "Remove favorite" : "Add favorite"); favorite.ToolTip = "Favorite"; DockPanel.SetDock(favorite, Dock.Right); top.Children.Add(favorite);
-            var ellipsis = Ui.Button("···", () => { });
-            ellipsis.Click += (_, _) =>
-            {
-                var actions = Actions(profile);
-                actions.PlacementTarget = ellipsis;
-                actions.IsOpen = true;
-            };
-            AutomationProperties.SetName(ellipsis, "Connection actions"); ellipsis.ToolTip = "Connection actions";
-            DockPanel.SetDock(ellipsis, Dock.Right); top.Children.Add(ellipsis);
-            foreach (var action in new[] { favorite, ellipsis }) { action.Width = 32; action.MinHeight = 32; action.Height = 32; action.Padding = new Thickness(0); action.Margin = new Thickness(4, 0, 0, 0); }
-            top.Margin = new Thickness(0, 12, 0, 4); var name = Ui.Text(profile.DisplayName, 18); name.FontWeight = FontWeights.SemiBold; name.VerticalAlignment = VerticalAlignment.Center; name.Margin = new Thickness(0); top.Children.Add(name); content.Children.Add(top);
-            var label = _vm.CredentialLabel(profile.CredentialId);
-            content.Children.Add(Ui.Text(label, 12, "MutedBrush"));
-            var status = Ui.Text(state.ToString(), 12, state == SessionState.Connected ? "AccentBrush" : "MutedBrush");
-            status.Margin = new Thickness(0, 8, 0, 2);
-            content.Children.Add(status);
-            var card = new PcCard
-            {
-                Width = width, Margin = new Thickness(0, 0, 14, 14), CornerRadius = new CornerRadius(12),
-                Child = content, Focusable = true, ContextMenu = new ContextMenu()
-            };
-            _cards[profile.Id] = card;
+        content.Children.Add(preview); var top = new DockPanel(); var favorite = Ui.Button(profile.Favorite ? "★" : "☆", () => ToggleFavorite(profile)); AutomationProperties.SetName(favorite, profile.Favorite ? "Remove favorite" : "Add favorite"); favorite.ToolTip = "Favorite"; DockPanel.SetDock(favorite, Dock.Right); top.Children.Add(favorite);
+        var ellipsis = Ui.Button("···", () => { });
+        ellipsis.Click += (_, _) =>
+        {
+            var actions = Actions(profile);
+            actions.PlacementTarget = ellipsis;
+            actions.IsOpen = true;
+        };
+        AutomationProperties.SetName(ellipsis, "Connection actions"); ellipsis.ToolTip = "Connection actions";
+        DockPanel.SetDock(ellipsis, Dock.Right); top.Children.Add(ellipsis);
+        foreach (var action in new[] { favorite, ellipsis }) { action.Width = 32; action.MinHeight = 32; action.Height = 32; action.Padding = new Thickness(0); action.Margin = new Thickness(4, 0, 0, 0); }
+        top.Margin = new Thickness(0, 12, 0, 4); var name = Ui.Text(profile.DisplayName, 18); name.FontWeight = FontWeights.SemiBold; name.VerticalAlignment = VerticalAlignment.Center; name.Margin = new Thickness(0); top.Children.Add(name); content.Children.Add(top);
+        var label = _vm.CredentialLabel(profile.CredentialId);
+        content.Children.Add(Ui.Text(label, 12, "MutedBrush"));
+        var status = Ui.Text(state.ToString(), 12, state == SessionState.Connected ? "AccentBrush" : "MutedBrush");
+        status.Margin = new Thickness(0, 8, 0, 2);
+        content.Children.Add(status);
+        var card = new PcCard
+        {
+            Width = width, Margin = new Thickness(0, 0, 14, 14), CornerRadius = new CornerRadius(12),
+            Child = content, Focusable = true, ContextMenu = new ContextMenu()
+        };
+        _cards[profile.Id] = card;
+        UpdateSelection(card, profile.Id);
+        AutomationProperties.SetName(card, $"{profile.DisplayName}, {state}, {label}");
+        AutomationProperties.SetHelpText(ellipsis, $"Actions for {profile.DisplayName}");
+        AutomationProperties.SetHelpText(favorite, profile.DisplayName);
+        AutomationProperties.SetHelpText(card, "Press Enter to open the session or F2 to edit this PC.");
+        KeyboardNavigation.SetIsTabStop(card, true);
+        card.GotKeyboardFocus += (_, _) =>
+        {
+            var previous = _selected;
+            _selected = profile.Id;
+            if (previous is { } old && _cards.TryGetValue(old, out var other)) UpdateSelection(other, old);
             UpdateSelection(card, profile.Id);
-            AutomationProperties.SetName(card, $"{profile.DisplayName}, {state}, {label}");
-            AutomationProperties.SetHelpText(ellipsis, $"Actions for {profile.DisplayName}");
-            AutomationProperties.SetHelpText(favorite, profile.DisplayName);
-            AutomationProperties.SetHelpText(card, "Press Enter to open the session or F2 to edit this PC.");
-            KeyboardNavigation.SetIsTabStop(card, true);
-            card.GotKeyboardFocus += (_, _) =>
+        };
+        card.MouseLeftButtonDown += (_, e) =>
+        {
+            if (InsideButton(e.OriginalSource as DependencyObject)) return;
+            card.Focus();
+            if (e.ClickCount == 2) Connect(profile);
+        };
+        card.ContextMenuOpening += (_, _) =>
+        {
+            card.Focus();
+            card.ContextMenu = Actions(profile);
+        };
+        card.KeyDown += (_, e) =>
+        {
+            if (!card.IsKeyboardFocused || Keyboard.Modifiers != ModifierKeys.None) return;
+            if (e.Key == Key.Enter) Connect(profile);
+            else if (e.Key == Key.F2) Edit(profile);
+            else if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
             {
-                var previous = _selected;
-                _selected = profile.Id;
-                if (previous is { } old && _cards.TryGetValue(old, out var other)) UpdateSelection(other, old);
-                UpdateSelection(card, profile.Id);
-            };
-            card.MouseLeftButtonDown += (_, e) =>
-            {
-                if (InsideButton(e.OriginalSource as DependencyObject)) return;
-                card.Focus();
-                if (e.ClickCount == 2) Connect(profile);
-            };
-            card.ContextMenuOpening += (_, _) =>
-            {
-                card.Focus();
-                card.ContextMenu = Actions(profile);
-            };
-            card.KeyDown += (_, e) =>
-            {
-                if (!card.IsKeyboardFocused || Keyboard.Modifiers != ModifierKeys.None) return;
-                if (e.Key == Key.Enter) Connect(profile);
-                else if (e.Key == Key.F2) Edit(profile);
-                else if (e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
+                var direction = e.Key switch
                 {
-                    var direction = e.Key switch
-                    {
-                        Key.Left => FocusNavigationDirection.Left,
-                        Key.Right => FocusNavigationDirection.Right,
-                        Key.Up => FocusNavigationDirection.Up,
-                        _ => FocusNavigationDirection.Down
-                    };
-                    card.MoveFocus(new TraversalRequest(direction));
-                }
-                else return;
-                e.Handled = true;
-            };
-            wrap.Children.Add(card);
-        }
-        return wrap;
+                    Key.Left => FocusNavigationDirection.Left,
+                    Key.Right => FocusNavigationDirection.Right,
+                    Key.Up => FocusNavigationDirection.Up,
+                    _ => FocusNavigationDirection.Down
+                };
+                card.MoveFocus(new TraversalRequest(direction));
+            }
+            else return;
+            e.Handled = true;
+        };
+        return card;
     }
     private sealed class PcCard : Border
     {
@@ -404,9 +463,47 @@ public sealed class MainWindow : Window
     }
     private void ShowList(List<ConnectionProfile> profiles)
     {
-        var grid = new DataGrid { AutoGenerateColumns = false, IsReadOnly = true, CanUserAddRows = false, SelectionMode = DataGridSelectionMode.Single, Background = Ui.Brush("PanelBrush"), Foreground = Ui.Brush("TextBrush"), MinRowHeight = 40, MinColumnWidth = 120, RowBackground = Ui.Brush("PanelBrush"), AlternatingRowBackground = Ui.Brush("InputBrush") };
+        var grid = new DataGrid
+        {
+            AutoGenerateColumns = false, IsReadOnly = true, CanUserAddRows = false,
+            CanUserSortColumns = false, CanUserResizeRows = false,
+            SelectionMode = DataGridSelectionMode.Single, HeadersVisibility = DataGridHeadersVisibility.Column,
+            MinRowHeight = 42, FontSize = 13, Margin = new Thickness(3, 0, 3, 4),
+            Background = Ui.Brush("PanelBrush"), Foreground = Ui.Brush("TextBrush"),
+            RowBackground = Ui.Brush("PanelBrush"), AlternatingRowBackground = Ui.Brush("InputBrush"),
+            GridLinesVisibility = DataGridGridLinesVisibility.Horizontal,
+            HorizontalGridLinesBrush = Ui.Brush("BorderBrush"), BorderBrush = Ui.Brush("BorderBrush")
+        };
         AutomationProperties.SetName(grid, "Saved PCs");
-        foreach (var field in new[] { ("Name", "Name"), ("Host", "Host"), ("Group", "Group"), ("Credential", "Credential"), ("Status", "Status"), ("Last connected", "LastConnected") }) grid.Columns.Add(new DataGridTextColumn { Header = field.Item1, Binding = new System.Windows.Data.Binding(field.Item2), Width = new DataGridLength(1, DataGridLengthUnitType.Star) });
+        AutomationProperties.SetHelpText(grid, "Sort using the toolbar. Press Enter to connect or F2 to edit.");
+        var headers = new Style(typeof(DataGridColumnHeader), (Style)FindResource(typeof(DataGridColumnHeader)));
+        headers.Setters.Add(new Setter(PaddingProperty, new Thickness(8, 10, 8, 10)));
+        headers.Setters.Add(new Setter(FontWeightProperty, FontWeights.SemiBold));
+        grid.ColumnHeaderStyle = headers;
+        var text = new Style(typeof(TextBlock));
+        text.Setters.Add(new Setter(MarginProperty, new Thickness(7, 5, 7, 5)));
+        text.Setters.Add(new Setter(VerticalAlignmentProperty, VerticalAlignment.Center));
+        text.Setters.Add(new Setter(TextBlock.TextWrappingProperty, TextWrapping.NoWrap));
+        text.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
+        text.Setters.Add(new Setter(ToolTipProperty, new Binding("Text") { RelativeSource = RelativeSource.Self }));
+        // Keep one sort order for both views, including the actual timestamp behind Last connected.
+        foreach (var (title, field, weight, minimum) in new[]
+        {
+            ("Name", nameof(LibraryRow.Name), 93, 82),
+            ("Host", nameof(LibraryRow.Host), 158, 115),
+            ("Group", nameof(LibraryRow.Group), 103, 86),
+            ("Credential", nameof(LibraryRow.Credential), 126, 98),
+            ("Status", nameof(LibraryRow.Status), 106, 102),
+            ("Last connected", nameof(LibraryRow.LastConnected), 115, 115)
+        })
+        {
+            grid.Columns.Add(new DataGridTextColumn
+            {
+                Header = title, Binding = new Binding(field), ElementStyle = text,
+                Width = new DataGridLength(weight, DataGridLengthUnitType.Star), MinWidth = minimum
+            });
+        }
+        grid.FrozenColumnCount = 1;
         var rows = profiles.Select(p => new LibraryRow(p, p.DisplayName, p.Endpoint, _vm.GroupName(p.GroupId), _vm.CredentialLabel(p.CredentialId), _vm.State(p.Id).ToString(), p.LastConnectedAt?.ToLocalTime().ToString("g") ?? "Never")).ToList(); grid.ItemsSource = rows;
         grid.SelectedItem = rows.FirstOrDefault(row => row.Profile.Id == _selected);
         grid.SelectionChanged += (_, _) => { if (grid.SelectedItem is LibraryRow row) _selected = row.Profile.Id; };
@@ -455,7 +552,7 @@ public sealed class MainWindow : Window
         menu.Items.Add(edit);
         menu.Items.Add(Item("Duplicate", () => { var copy = profile.DeepClone(); copy.Id = Guid.NewGuid(); copy.CreatedAt = DateTimeOffset.UtcNow; copy.LastConnectedAt = null; copy.FriendlyName = profile.DisplayName + " copy"; Edit(copy); }));
         menu.Items.Add(Item(profile.Favorite ? "Remove favorite" : "Favorite", () => ToggleFavorite(profile)));
-        var move = new MenuItem { Header = "Move to group" }; foreach (var group in _vm.Snapshot.Groups) move.Items.Add(Item(group.Name, () => Ui.Safe(this, () => { var changed = profile.DeepClone(); changed.GroupId = group.Id; _vm.Store.SaveConnection(changed); _vm.Reload(); }))); menu.Items.Add(move); menu.Items.Add(Item("Export RDP…", () => ExportRdp(profile))); menu.Items.Add(new Separator()); menu.Items.Add(Item("Delete profile", () => { if (Ui.Confirm(this, $"Remove {profile.DisplayName} from your library? The remote PC and any open session are unchanged.")) Ui.Safe(this, () => { _vm.Store.DeleteConnection(profile.Id); _vm.Reload(); _vm.Previews.Delete(profile.Id); }); })); return menu;
+        var move = new MenuItem { Header = "Move to group" }; foreach (var group in _vm.Snapshot.Groups) move.Items.Add(Item(group.Name, () => Ui.Safe(this, () => { var changed = profile.DeepClone(); changed.GroupId = group.Id; _vm.Store.SaveConnection(changed); _vm.Reload(); }))); menu.Items.Add(move); menu.Items.Add(Item("Export RDP…", () => ExportRdp(profile))); menu.Items.Add(new Separator()); menu.Items.Add(Item("Delete profile", () => { if (Ui.Confirm(this, $"Remove {profile.DisplayName} from your library? The remote PC and any open session are unchanged.")) Ui.Safe(this, () => { _vm.ClearPcPreview(profile.Id); _vm.Store.DeleteConnection(profile.Id); _vm.Reload(); }); })); return menu;
     }
     private void ToggleFavorite(ConnectionProfile profile) => Ui.Safe(this, () => { var changed = profile.DeepClone(); changed.Favorite = !changed.Favorite; _vm.Store.SaveConnection(changed); _vm.Reload(); });
     private void Edit(ConnectionProfile? profile) => Ui.Safe(this, () =>

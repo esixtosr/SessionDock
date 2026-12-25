@@ -101,6 +101,23 @@ try {
     Assert-SentinelRetained
     Record-Pass 'Fresh installation preserves existing user-data fixture'
 
+    # Simulate a missing app file and a user-created file in the program folder.
+    $extra = 'fixture-' + [Guid]::NewGuid().ToString('N') + '.txt'
+    [IO.File]::WriteAllText((Join-Path $destination $extra), $sentinelText)
+    [IO.File]::Delete("$destination\SessionDock.exe")
+    & $installer
+    if (-not [IO.File]::Exists("$destination\SessionDock.exe") -or [IO.File]::Exists((Join-Path $destination $extra))) {
+        throw 'Repair did not restore the executable to a clean program folder.'
+    }
+    $saved = @(Get-ChildItem -LiteralPath (Split-Path $destination -Parent) -Directory -Filter 'SessionDock.previous-*' |
+        Where-Object { [IO.File]::Exists((Join-Path $_.FullName $extra)) })
+    if ($saved.Count -ne 1 -or [IO.File]::ReadAllText((Join-Path $saved[0].FullName $extra)) -cne $sentinelText -or
+        [IO.Directory]::GetFileSystemEntries($saved[0].FullName).Length -ne 1) {
+        throw 'Repair did not preserve just the untracked file in the recovery folder.'
+    }
+    Assert-SentinelRetained
+    Record-Pass 'Reinstall repairs a missing executable and preserves unrelated files outside the active folder'
+
     $installedUninstaller = Join-Path $destination 'Uninstall-Local.ps1'
     $previousBundle = Join-Path $root 'artifacts\previous-preview'
     if ([IO.Directory]::Exists($previousBundle)) {
@@ -194,7 +211,8 @@ try {
     }
     $expectedVersion = ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $bundle 'SessionDock.dll')).ProductVersion -split '\+')[0]
     if ($registration.DisplayVersion -cne $expectedVersion) { throw 'Installed Apps version does not match the published app.' }
-    $expectedUninstall = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $installedUninstaller + '"'
+    $powershellPath = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+    $expectedUninstall = '"' + $powershellPath + '" -NoProfile -ExecutionPolicy Bypass -File "' + $installedUninstaller + '"'
     if ($registration.UninstallString -cne $expectedUninstall) { throw 'Installed Apps does not register the bundled uninstaller correctly.' }
     if ($registration.NoModify -ne 1 -or $registration.NoRepair -ne 1) { throw 'Installed Apps modify/repair flags do not match the installer.' }
     Record-Pass 'Installed Apps entry registers the bundled uninstaller'
@@ -224,8 +242,8 @@ try {
     }
 
     # Invoke the actual installed script. Do not evaluate a registry command string.
-    & $installedUninstaller
-    if (-not $?) { throw 'The real uninstaller did not complete successfully.' }
+    & $powershellPath -NoProfile -ExecutionPolicy Bypass -File $installedUninstaller
+    if ($LASTEXITCODE -ne 0) { throw 'The real uninstaller did not complete successfully.' }
     Assert-Removed
     $uninstallCompleted = $true
     Record-Pass 'Uninstall removes program files, Start menu shortcut, and Installed Apps registration'

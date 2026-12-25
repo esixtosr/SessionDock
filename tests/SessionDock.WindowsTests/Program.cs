@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Runtime.InteropServices;
+using SessionDock.Core;
+using SessionDock.Infrastructure;
 using SessionDock.Rdp.Windows;
 
 internal static class Program
@@ -10,6 +12,13 @@ internal static class Program
     private static int Main(string[] args)
     {
         if (!OperatingSystem.IsWindows()) { Console.Error.WriteLine("Windows is required. No engine test was run."); return 2; }
+        // A seeding request, even a malformed one, must never run the vault or control probes.
+        if (args is ["--seed-library", var path]) return SeedLibrary(path);
+        if (args.Length != 0 && args is not ["--report", _])
+        {
+            Console.Error.WriteLine("Expected --report <file> or --seed-library <empty test directory>.");
+            return 2;
+        }
         ApplicationConfiguration.Initialize();
         var vaultResult = VaultProbe.Run();
         bool vaultPassed = vaultResult.RoundTripPassed && vaultResult.DeletionVerified;
@@ -72,5 +81,34 @@ internal static class Program
             Console.WriteLine("Local capability report written. It contains no destination or account values.");
         }
         return exitCode;
+    }
+
+    private static int SeedLibrary(string path)
+    {
+        const string prefix = "SessionDock-UiTest-";
+        var folder = new DirectoryInfo(path);
+        var temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
+        if (!Path.IsPathFullyQualified(path) || !string.Equals(folder.Parent?.FullName, temp, StringComparison.OrdinalIgnoreCase)
+            || !folder.Name.StartsWith(prefix, StringComparison.Ordinal) || folder.Name.Length != prefix.Length + 32
+            || !Guid.TryParseExact(folder.Name[prefix.Length..], "N", out _) || !folder.Exists)
+            throw new ArgumentException("Expected an empty SessionDock-UiTest-<guid> directory directly under TEMP.");
+        for (DirectoryInfo? part = folder; part != null; part = part.Parent)
+            if ((part.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new ArgumentException("Test storage cannot traverse directory links.");
+        if (folder.EnumerateFileSystemInfos().Any()) throw new IOException("Test storage must be empty.");
+
+        var database = Path.Combine(folder.FullName, "library.db");
+        using (File.Open(database, FileMode.CreateNew)) { }
+        using var store = new SqliteProfileStore(database);
+        store.Initialize();
+        var library = new LibrarySnapshot();
+        for (int i = 1; i <= 1000; i++)
+            library.Connections.Add(new ConnectionProfile { Host = $"lab-{i:D4}.invalid", FriendlyName = $"Lab PC {i:D4}" });
+        store.ReplaceLibrary(library);
+        var saved = store.Load();
+        if (saved.Connections.Count != 1000 || saved.Credentials.Count != 0 || saved.Gateways.Count != 0)
+            throw new InvalidDataException("The synthetic library did not round-trip.");
+        Console.WriteLine(folder.FullName);
+        return 0;
     }
 }

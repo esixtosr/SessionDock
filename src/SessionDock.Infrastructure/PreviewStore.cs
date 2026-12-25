@@ -53,12 +53,16 @@ public sealed class PreviewStore(string dataDirectory)
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Win32Exception or ArgumentException)
         { return null; }
     }
-    public void Delete(Guid id) { var path = FilePath(id); if (File.Exists(path)) File.Delete(path); }
+    public void Delete(Guid id)
+    {
+        try { File.Delete(FilePath(id)); }
+        catch (DirectoryNotFoundException) { }
+    }
     public void Clear()
     {
-        if (!Directory.Exists(directory)) return;
-        // Only files directly inside this app-owned cache; never follow directories recursively.
-        foreach (var path in Directory.EnumerateFiles(directory)) File.Delete(path);
+        // A missing cache is normal. Surface access errors so callers can stop sensitive edits.
+        try { foreach (var path in Directory.EnumerateFiles(directory)) File.Delete(path); }
+        catch (DirectoryNotFoundException) { }
     }
 
     [StructLayout(LayoutKind.Sequential)]

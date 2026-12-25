@@ -25,6 +25,17 @@ internal sealed class CredentialEditor : Window
             // SQLite and the Windows vault are separate stores; restore the prior secret if metadata saving fails.
             bool changesSecret = clear.IsChecked == true || secret.Length > 0;
             using var previousSecret = changesSecret ? vm.Vault.Read(draft.Id) : null;
+            if (profile is not null && (profile.Username != draft.Username || profile.Domain != draft.Domain))
+            {
+                if (!changesSecret)
+                {
+                    using var saved = vm.Vault.Read(profile.Id);
+                    if (saved is not null && !Ui.Confirm(this,
+                        "The account name or domain changed. Keep the saved password for this new identity? Choose Cancel to enter another password or clear the saved one."))
+                        return;
+                }
+                vm.ClearCredentialPreviews(profile.Id);
+            }
             bool vaultChanged = false;
             try
             {
@@ -66,12 +77,15 @@ internal sealed class GatewayEditor : Window
         Owner = owner; Title = profile is null ? "Add RD Gateway" : "Edit RD Gateway"; Width = 530; Height = 445; MinHeight = 360; WindowStartupLocation = WindowStartupLocation.CenterOwner; Ui.FitToWorkArea(this);
         var draft = profile is null ? new GatewayProfile() : profile with { }; var stack = Ui.Stack(20); var label = Ui.Input("Friendly name", draft.Label, stack); var host = Ui.Input("RD Gateway server (DNS name or address)", draft.Host, stack);
         var choices = new List<Choice> { new(null, "Ask separately for gateway credentials") }; choices.AddRange(vm.Snapshot.Credentials.Select(c => new Choice(c.Id, c.Label))); var credentials = Ui.Combo("Gateway credentials", choices, choices.FirstOrDefault(c => c.Id == draft.CredentialId) ?? choices.First(), stack);
-        Ui.Note(stack, "Gateway credentials are separate from destination-PC credentials. This must be a Remote Desktop Gateway service, not a default router or VPN endpoint. HTTPS uses the engine's supported gateway behavior; custom ports and explicit HTTP proxy configuration are unavailable.");
+        Ui.Note(stack, "Use the Remote Desktop Gateway address from your administrator. Your gateway and remote PC can use different accounts. Custom gateway ports are unavailable.");
         Ui.Footer(stack, () => Ui.Safe(this, () =>
         {
             if (string.IsNullOrWhiteSpace(label.Text) || !EndpointParser.TryParse(host.Text, out var endpoint, out var error) || endpoint is null) { MessageBox.Show(this, "Enter a friendly name and a valid RD Gateway server."); return; }
-            if (endpoint.Port != 3389 || host.Text.Contains(":")) { MessageBox.Show(this, "This prototype accepts a gateway DNS name or IPv4 address without a port."); return; }
-            draft.Label = label.Text.Trim(); draft.Host = endpoint.Host; draft.CredentialId = (credentials.SelectedItem as Choice)?.Id; vm.Store.SaveGateway(draft); vm.Reload(); DialogResult = true;
+            if (endpoint.Port != 3389 || host.Text.Contains(":")) { MessageBox.Show(this, "Enter a gateway DNS name or IPv4 address without a port."); return; }
+            draft.Label = label.Text.Trim(); draft.Host = endpoint.Host; draft.CredentialId = (credentials.SelectedItem as Choice)?.Id;
+            if (profile is not null && (profile.Host != draft.Host || profile.CredentialId != draft.CredentialId))
+                vm.ClearGatewayPreviews(profile.Id);
+            vm.Store.SaveGateway(draft); vm.Reload(); DialogResult = true;
         }), () => DialogResult = false); Content = Ui.Scroll(stack);
     }
 }

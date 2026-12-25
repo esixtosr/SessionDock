@@ -5,13 +5,13 @@ body:
   - type: markdown
     attributes:
       value: |
-        A short report is enough. SessionDock is a Windows preview for saved PC connections; Windows behavior is still being verified.
+        A short report is enough. SessionDock is a Windows preview. Even a successful test helps us.
         Issues are public. Do not include passwords, account details, private hostnames/IP addresses, or a copy of your connection database. Use names such as “Test PC” instead.
   - type: input
     id: version
     attributes:
       label: SessionDock version or download name
-      description: Copy the release name or ZIP filename. “Not sure” is okay.
+      description: Use Settings → About → Copy version details or copy the ZIP filename. “Not sure” is okay.
       placeholder: The release version or ZIP filename you downloaded
     validations:
       required: true
@@ -35,6 +35,12 @@ body:
         - Clipboard or sound
         - Two session windows
         - Layout, keyboard, or accessibility
+        - Upgrading, repair or uninstall
+        - Disconnecting, retry or a different account
+        - Remote Desktop Gateway
+        - Previews or privacy
+        - Full screen or multiple monitors
+        - Backups and imports
         - Something else
     validations:
       required: true

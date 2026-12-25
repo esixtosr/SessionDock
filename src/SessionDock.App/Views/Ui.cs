@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
+using SessionDock.Core;
 
 namespace SessionDock.App.Views;
 
@@ -28,12 +29,35 @@ internal static class Ui
     }
     public static CheckBox Check(string text, bool value, Panel parent, bool enabled = true)
     {
-        var c = new CheckBox { Content = text, IsChecked = value, IsEnabled = enabled }; AutomationProperties.SetName(c, text); parent.Children.Add(c); return c;
+        var c = new CheckBox { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsChecked = value, IsEnabled = enabled }; AutomationProperties.SetName(c, text); parent.Children.Add(c); return c;
     }
     public static ComboBox Combo<T>(string label, IEnumerable<T> items, T selected, Panel parent)
     {
         parent.Children.Add(Text(label)); var c = new ComboBox { ItemsSource = items.ToList(), SelectedItem = selected }; AutomationProperties.SetName(c, label); if (c.SelectedIndex < 0) c.SelectedIndex = 0; parent.Children.Add(c); return c;
     }
+    private sealed record Option<T>(T Value, string Title)
+    {
+        public override string ToString() => Title;
+    }
+
+    public static ComboBox Options<T>(string label, T selected, Panel parent) where T : struct, Enum
+    {
+        var choices = Enum.GetValues<T>().Select(item => new Option<T>(item, item switch
+        {
+            KeyboardRouting.Local => "On this PC",
+            KeyboardRouting.RemoteWhenFocused => "On the remote PC when focused",
+            KeyboardRouting.RemoteInFullScreen => "On the remote PC only in full screen",
+            SoundMode.Local => "On this PC",
+            SoundMode.Remote => "On the remote PC",
+            ClipboardMode.Bidirectional => "Both directions",
+            _ => item.ToString()
+        })).ToList();
+        var combo = Combo(label, choices, choices.First(c => c.Value.Equals(selected)), parent);
+        combo.SelectedValuePath = nameof(Option<T>.Value);
+        combo.SelectedValue = selected;
+        return combo;
+    }
+
     public static void Note(Panel panel, string text) => panel.Children.Add(Text(text, 13, "MutedBrush"));
     public static (StackPanel Left, StackPanel Right) Pair(Panel parent)
     {

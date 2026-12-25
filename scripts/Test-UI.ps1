@@ -100,7 +100,7 @@ function Save-AppScreenshot([System.Windows.Automation.AutomationElement]$Window
     $graphics = $null
     $previousDpi = [IntPtr]::Zero
     try {
-        if ($Name -notin @('library', 'settings', 'about', 'editor', 'light', 'list', 'failure')) { throw 'Only known isolated-test windows may be captured.' }
+        if ($Name -notin @('library', 'settings', 'about', 'editor', 'light', 'list', 'general', 'failure')) { throw 'Only known isolated-test windows may be captured.' }
         if ($Window.Current.Name -notin @('SessionDock', 'SessionDock Settings', 'Add PC')) { throw 'Screenshot skipped outside library, editor and settings.' }
         if ($Window.Current.ProcessId -ne $script:process.Id) { throw 'The capture window does not belong to the isolated test application.' }
         Add-Type -AssemblyName System.Drawing
@@ -254,9 +254,14 @@ try {
     $main = Start-TestApp
     Invoke-Button $main 'Add PC'
     $editor = Wait-Window 'Add PC'
-    Set-Field $editor 'PC name or IP address' 'cancelled.invalid'
-    Select-ComboItem $editor 'Server certificate authentication' ('Interactive ' + [char]0x2014 + ' Show Windows warnings')
+    Set-Field $editor 'PC name or IP address' 'office.invalid:99999'
+    Invoke-Button $editor 'Save'
+    [void](Wait-Element $editor 'Port must be a number from 1 to 65535.' ([System.Windows.Automation.ControlType]::Text))
+    $report.tests += @{name='Invalid port keeps the draft open and shows an inline correction';result='Passed'}
+    Set-Field $editor 'PC name or IP address' 'office.invalid'
+    Set-Field $editor 'Friendly name' 'Office PC'
     Save-AppScreenshot $editor 'editor'
+    Select-ComboItem $editor 'Server certificate authentication' ('Interactive ' + [char]0x2014 + ' Show Windows warnings')
     $report.tests += @{name='Styled certificate dropdown preserves policy selection';result='Passed'}
     Invoke-Button $editor 'Cancel'
     $main = Wait-Window 'SessionDock'
@@ -320,7 +325,7 @@ try {
     $settings = Wait-Window 'SessionDock Settings'
     $general = Find-Element $settings 'General' ([System.Windows.Automation.ControlType]::ListItem)
     if ($general) { $general.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() }
-    Save-AppScreenshot $settings 'settings'
+    Save-AppScreenshot $settings 'general'
     foreach ($category in @('General','Personalization','Full Screen Mode','Notifications','Keyboard','Resolutions','Credentials','Gateways','Groups','About')) {
         Select-SettingsPage $settings $category
     }
@@ -329,6 +334,50 @@ try {
     if (-not $aboutVersion) { throw 'About does not show the running app version.' }
     $report.tests += @{name='About shows the actual app version';result='Passed'}
     Save-AppScreenshot $settings 'about'
+    Select-SettingsPage $settings 'Groups'
+    $groups = Wait-Element $settings 'PC groups' ([System.Windows.Automation.ControlType]::List)
+    $fallback = $groups.FindFirst([System.Windows.Automation.TreeScope]::Children,
+        [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::ListItem))
+    if (-not $fallback) { throw 'Missing fallback group.' }
+    $fallback.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    foreach ($name in @('Move up','Move down','Remove')) {
+        $button = Find-Element $settings $name $buttonType
+        if (-not $button -or $button.Current.IsEnabled) { throw "Saved Devices must disable $name." }
+    }
+    $report.tests += @{name='Saved Devices cannot be moved or removed';result='Passed'}
+    Select-SettingsPage $settings 'Keyboard'
+    Select-ComboItem $settings 'Windows and Alt shortcuts for new PCs' 'On this PC'
+    if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+        # Reserve and release on one thread, without sending any actual keys to Windows.
+        if (-not ('SessionDock.HotkeyTest' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace SessionDock {
+    public static class HotkeyTest {
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern bool UnregisterHotKey(IntPtr window, int id);
+        public static bool Available() {
+            if (!RegisterHotKey(IntPtr.Zero, 0x5210, 0x4003, 'D')) {
+                if (Marshal.GetLastWin32Error() == 1409) return false;
+                throw new InvalidOperationException("Shortcut test could not query Windows.");
+            }
+            if (!UnregisterHotKey(IntPtr.Zero, 0x5210)) throw new InvalidOperationException("Shortcut cleanup failed.");
+            return true;
+        }
+    }
+}
+'@
+        }
+        if (-not [SessionDock.HotkeyTest]::Available()) { throw 'Shortcut test requires a clean desktop.' }
+        Select-ComboItem $settings 'Quick Launcher shortcut' 'Ctrl+Alt+D'
+        if ([SessionDock.HotkeyTest]::Available()) { throw 'The active shortcut was not registered.' }
+        Select-ComboItem $settings 'Quick Launcher shortcut' 'None'
+        if (-not [SessionDock.HotkeyTest]::Available()) { throw 'Windows did not release the shortcut.' }
+        $report.tests += @{name='Shortcut registration prevents a second registration and None releases it';result='Passed'}
+    }
     Select-SettingsPage $settings 'Personalization'
     Select-ComboItem $settings 'Appearance' 'Light'
     Save-AppScreenshot $settings 'light'
@@ -343,8 +392,20 @@ try {
     $report.tests += @{name='Ten settings categories accessible';result='Passed'}
     Stop-TestApp (Wait-Window 'SessionDock')
     $main = Start-TestApp
+    $duplicate = Start-Process -FilePath $Executable -ArgumentList @('--ui-test-data', ('"' + $testData + '"')) -PassThru
+    if (-not $duplicate.WaitForExit(10000)) {
+        if (-not $duplicate.HasExited) { $duplicate.Kill() }
+        throw 'A second launch opened another process for the same library.'
+    }
+    if ($duplicate.ExitCode -ne 0 -or $script:process.HasExited) { throw 'The second launch did not leave the original app running.' }
+    $report.tests += @{name='Second launch exits and keeps the running library usable';result='Passed'}
     Invoke-Button $main 'Settings'
     $settings = Wait-Window 'SessionDock Settings'
+    Select-SettingsPage $settings 'Keyboard'
+    $routing = Find-Element $settings 'Windows and Alt shortcuts for new PCs' ([System.Windows.Automation.ControlType]::ComboBox)
+    $saved = $routing.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
+    if ($saved.Count -ne 1 -or $saved[0].Current.Name -ne 'On this PC') { throw 'Shortcut routing default did not survive restart.' }
+    $report.tests += @{name='Keyboard routing default survives restart';result='Passed'}
     Select-SettingsPage $settings 'Personalization'
     $previewToggle = Find-Element $settings 'Save last-session previews' ([System.Windows.Automation.ControlType]::CheckBox)
     if ($previewToggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne [System.Windows.Automation.ToggleState]::On) { throw 'Preview opt-in did not survive restart.' }

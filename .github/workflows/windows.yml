@@ -34,6 +34,10 @@ jobs:
         shell: powershell
         timeout-minutes: 3
         run: ./scripts/Test-UI.ps1 -CaptureScreenshots
+      - name: Exercise search and view switching with 1,000 synthetic PCs
+        shell: powershell
+        timeout-minutes: 4
+        run: ./scripts/Test-LargeLibrary.ps1
       - name: Prepare download, source, and checksums
         id: package
         shell: powershell
