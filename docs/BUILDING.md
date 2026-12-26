@@ -61,7 +61,7 @@ Packaging checks the DLL version and source commit against Git and the project v
 
 ## Check installation and distribution
 
-The [Windows workflow](../.github/workflows/windows.yml) runs on a disposable GitHub-hosted Windows runner. It extracts the packaged ZIP, downloads the published Preview 2 fixture and checks its pinned SHA-256 before using it. The installer smoke test exercises real per-user installation paths. It refuses personal devices, self-hosted runners and existing installations or library directories. Leave those checks in place.
+The [Windows workflow](../.github/workflows/windows.yml) pins each action to its upstream commit and checks the project version against release tags. It runs on a disposable GitHub-hosted Windows runner. It extracts the packaged ZIP, downloads the published Preview 2 fixture and checks its pinned SHA-256 before using it. The installer smoke test exercises real per-user installation paths. It refuses personal devices, self-hosted runners and existing installations or library directories. Leave those checks in place.
 
 Run `.\scripts\Test-LargeLibrary.ps1` after the Release build and publish to exercise grid, list, search and clear with 1,000 fictional PCs in temporary storage. It does not sign in or start any sessions.
 

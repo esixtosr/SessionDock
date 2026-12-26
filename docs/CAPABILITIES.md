@@ -2,7 +2,7 @@
 
 This matrix describes the Preview 6 source. **Conditional** features depend on Windows, hardware, host policy or further testing. **Unavailable** features are disabled or absent. **Deferred** features are outside the PC release.
 
-Automated results and tester reports below refer to earlier builds unless a specific revision is listed. Consult [Verification](VERIFICATION.md) for test scope and the remaining Windows checks. A local control accepting a setting only shows that the request reached the client.
+Tester reports refer to earlier builds. Automated Preview 6 results are listed by build in the verification report. Consult [Verification](VERIFICATION.md) for test scope and the remaining Windows checks. A local control accepting a setting only shows that the request reached the client.
 
 | Feature | Status | Entry point / implementation | Observed result |
 |---|---|---|---|
@@ -11,6 +11,7 @@ Automated results and tester reports below refer to earlier builds unless a spec
 | Native WPF library/settings | Conditional | Keyboard navigation, filtered grid and list, settings and About | Preview 6 save, cancel, restart, settings, search and list checks passed. Test selection, focus restoration and scaling. |
 | Integrated RDP logon | Conditional | AxHost and MsTscAx, successful logon event | A tester reported real Interactive logins. Verify prompted and saved login on the installed build. |
 | Multiple sessions | Conditional | Independent control per session window | A tester reported multiple sessions and normal disconnect behavior. Verify interruption and cancellation. |
+| Backup review | Supported with limits | Standalone schema 2 database up to 32 MiB, reviewed profile data up to 8 MiB | Read-only review, malformed backup rejection and fresh credential references tested. Review the Windows dialog with disposable user data. |
 | Protected password storage | Conditional | Windows Credential Manager and per-profile references | Temporary vault read/write/delete passed. Check the installed credential editor and remote sign-in. |
 | One-time sign-in | Conditional | Use different credentials, then Retry with original settings | Canceled prompts and retry passed on hosted Windows. Check unchanged saved password and independent gateway credentials. |
 | Certificate/NLA protection | Conditional | Strict by default, optional Interactive, CredSSP enabled | Earlier probes exercised both levels. No warning appeared in the reported test. Verify actual rejection and cancellation. |

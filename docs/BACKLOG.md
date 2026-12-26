@@ -9,10 +9,10 @@ Preview 6 focuses on saved PCs. **SOURCE** means the implementation is present. 
 | E01 | Integrated AxHost, UI thread and native events | Login, keyboard and mouse, clean close | Earlier activation and cleanup PASS. Interactive login REPORTED. Repeat with the current build. |
 | E02 | Reproducible Windows interop generation and ABI check | Generated wrappers from installed Microsoft DLL; build/control versions recorded | PASS for recorded Windows build; see VERIFICATION.md |
 | E03 | Independent session windows | Two logins, deliberate disconnect without automatic retry or sign-out | Multiple sessions and disconnect REPORTED. Verify during interruption. |
-| E04 | Security decisions, incorrect credentials, reconnect | No bypass; no retry loop after rejection; actionable redacted error | SOURCE; interactive tests required |
+| E04 | Security decisions, incorrect credentials, reconnect | No bypass; no retry loop after rejection; actionable redacted error | SOURCE. Windows cancellation before sign-in PASS. Interactive authentication and reconnection tests required. |
 | E05 | Capability investigation | Matrix records API, installed versions and observed effects | SOURCE. Record remote effects separately from local requests. |
 | E06 | Selected folders, read-only access, one-way clipboard and mouse swap | Prove boundaries and permissions from the remote side | OPEN. Disabled in this engine. See P02 for preview capture. |
-| E07 | Installed activation and vault access | Test package launches control and reads app-owned credential | SOURCE; installed UI PASS, installed RDP/vault integration still required |
+| E07 | Installed activation and vault access | Test package launches control and reads app-owned credential | Installed UI, separate WPF activation and temporary vault probe PASS. Installed RDP/vault integration still required. |
 
 The integrated ActiveX control remains the PC engine. This milestone stays open until installed sessions and outstanding remote features have been tested on authorized hosts.
 
@@ -21,7 +21,7 @@ The integrated ActiveX control remains the PC engine. This milestone stays open 
 | ID | Work | Exit evidence | Status |
 |---|---|---|---|
 | L01 | Endpoint parser and profile validation | DNS, IPv4, bracketed IPv6, custom ports; malformed input rejected offline | SOURCE + automated tests |
-| L02 | SQLite schema, transactions, versioning and backup | Restart retains profiles/settings; invalid references roll back; migration backup | SOURCE + automated tests |
+| L02 | SQLite schema, transactions, versioning, backup and restore review | Restart retains profiles/settings; invalid references roll back; migration backup | SOURCE + automated tests |
 | L03 | Navigation, grid/list, selection and profile actions | Save, edit, duplicate, move, cancel and remove consistently in both views | SOURCE. Preview 6 save, cancel, search, restart and view switching PASS. Expand UI coverage. |
 | L04 | Search, grouping, sorting and favorites | Search and clear preserve group state. Group deletion keeps PCs. | SOURCE. Check Ctrl+F, Down, Enter, F2 and focus after refresh. |
 | L05 | Scale and accessibility | Large library, Narrator and 100/150/200% scale | PASS for a synthetic 1,000-PC library on hosted Windows. Full scrolling, Narrator and keyboard review OPEN. |
@@ -30,7 +30,7 @@ The integrated ActiveX control remains the PC engine. This milestone stays open 
 
 | ID | Work | Exit evidence | Status |
 |---|---|---|---|
-| M01 | Prompted, saved and one-time accounts | Verify temporary credentials leave the saved account and gateway untouched | Earlier vault probe PASS. Repeat with a real host and installed build. |
+| M01 | Prompted, saved and one-time accounts | Verify temporary credentials leave the saved account and gateway untouched | Preview 6 temporary vault probe and canceled sign-in PASS. Repeat with a real host and installed build. |
 | M02 | Connect/focus windows, event status, saved logon timestamp | Successful logon event only updates active status and last-connected | SOURCE; Windows integration required |
 | M03 | Display/clipboard/audio and full-screen return | Demonstrated remote effects, keyboard escape and reconnect/disconnect behavior | SOURCE; Windows integration required |
 | M04 | Failure, cancellation and retry | Cancel before sign-in, alternate credentials, wrong password, certificate warning, offline host, network loss, sleep/resume | SOURCE. Interactive failure and recovery tests OPEN. |
@@ -41,7 +41,7 @@ The integrated ActiveX control remains the PC engine. This milestone stays open 
 |---|---|---|---|
 | C01 | Four-tab editor with atomic Save and detached drafts | All fields retained; running sessions use frozen connection-time options | SOURCE; Windows UI test required |
 | C02 | Nine reference categories plus About | Back/forward, version, persistent preferences and clear limitations | Preview 6 navigation, appearance and keyboard defaults PASS. Verify history with a keyboard. |
-| C03 | Credentials/groups/gateway managers | Stable-ID edits; confirmed deletion identifies affected PCs; explicit clear password | SOURCE; vault primitive PASS; editor flows still require Windows tests |
+| C03 | Credentials/groups/gateway managers | Stable-ID edits; confirmed deletion identifies affected PCs; explicit clear password | Preview 6 empty account editor cancellation and gateway save/reopen PASS. Verify saved password edits, removal and gateway authentication. |
 | C04 | Resolution manager and defaults | 23 presets; uniqueness/range checks; removed preset does not erase PC dimensions | SOURCE + automated tests |
 | C05 | Gateway, admin mode, redirection and multiple monitors | Confirm each effect remotely under the target policy | SOURCE for native requests. Two-display test OPEN. Remote DPI unavailable. |
 | C06 | Keyboard routing and Quick Launcher shortcut | Remote terminal Ctrl+C, Windows/Alt routing, registration, conflict and removal | Registration, competing registration and release PASS. Interactive keyboard tests OPEN. |

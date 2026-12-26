@@ -2,6 +2,19 @@
 
 ## Preview 6
 
+[Windows run for the app at `f8cd07e`](https://github.com/esixtosr/SessionDock/actions/runs/51867361970) passed. The source and binaries from this run were checked together. The release tag repeats these checks and its results are linked in [the download notes](https://github.com/esixtosr/SessionDock/releases/tag/v0.1.0-preview.6).
+
+| Area | Confirmed on the Windows x64 runner |
+|---|---|
+| Library, import, storage and settings | 150 automated tests passed. No tests skipped. |
+| Published and installed app | 18 checks passed on each copy. New coverage includes canceling an empty credential editor and saving, reopening and inspecting a fictional gateway without contacting it. |
+| Native RDP | Three successive controls activated and detached inside a single WPF host. Two independent WinForms controls activated. All 34 local option operations passed, including enabling and disabling multi-monitor mode. No remote sign-in. |
+| Privacy | Temporary Windows Credential Manager round trip and deletion, synthetic preview capture and protected local cache checks passed. |
+| Large library | Seven checks passed with 1,000 test PCs. The test counted all rows and filtered to the last PC. It checked the first visible cards after switching views, without measuring scrolling through every card. |
+| Setup and downloads | 12 installer checks passed, including repair, published Preview 2 upgrade and rollback. The Windows SDK validated a 495-file unsigned MSIX layout. The Windows ZIP passed 516 payload file checks. |
+
+### Development runs
+
 The [Windows build at `73caf70`](https://github.com/esixtosr/SessionDock/actions/runs/51866801292) passed **150 logic and storage tests** including five more RDP import cases. Windows SDK 10.0.26100.0 packed and unpacked an unsigned MSIX layout of 495 files. A separate check of that build's Windows ZIP verified 516 manifest hashes, the x64 executable, bundled .NET 10.0.16 runtimes and the source commit. Signing and MSIX deployment remain untested.
 
 [Windows validation of Preview 6 commit `366f85a`](https://github.com/esixtosr/SessionDock/actions/runs/51866365215) passed on a hosted Windows x64 runner, build 26100. It recorded **145 logic and storage tests**, **16 UI checks each** on the published and installed copies, **12 installation checks**, **7 large-library checks** and **34 native option operations**. Both RDP controls activated. The temporary vault item round trip and removal, synthetic capture and Windows compositor checks passed. The installer ran the real Preview 2 download with a disposable library. The UI test canceled the credential prompts before connecting. No live login was attempted.
